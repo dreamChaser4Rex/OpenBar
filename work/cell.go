@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +28,10 @@ type cell struct {
 	// The chart. gen counts the symbol and interval switches: an answer for
 	// an earlier one arrives with an older gen and is dropped.
 	symbol, interval string
+	chartType        string
+	chartTypeSet     bool
+	tpoProfileModes  map[int64]string
+	tpoProfileMerges map[int64]int64
 	bars             []market.Bar
 	feedPage         *feedPage // shared live history; replay cuts and older pages are private
 	view             view
@@ -95,10 +100,11 @@ type cell struct {
 
 	// What waits for the bars: a range of the bottom bar's to fit, by
 	// key, and a time to go to (Unix ms, 0 for none).
-	pendingFit string
-	gotoAt     int64
-	ivFit      int     // the gen whose session 分时 fitted the view to
-	ivRef      float64 // the close 分时's prices are spread around, 0 for none
+	pendingFit          string
+	gotoAt              int64
+	pendingLookbackDays int
+	ivFit               int     // the gen whose session 分时 fitted the view to
+	ivRef               float64 // the close 分时's prices are spread around, 0 for none
 
 	// The indicators, each chart its own, and their values and panes.
 	indicators   []indicator
@@ -142,6 +148,8 @@ func newCell(cs chartSettings, st style) *cell {
 	}
 	return &cell{
 		symbol: cs.Symbol, interval: cs.Interval, indicators: cs.Indicators, compares: compares,
+		chartType: cs.ChartType, chartTypeSet: cs.ChartTypeSet,
+		tpoProfileModes: maps.Clone(cs.TPOProfileModes), tpoProfileMerges: maps.Clone(cs.TPOProfileMerges),
 		indCollapsed: cs.IndCollapsed, compareAutoPct: cs.CompareAutoPct,
 		view: defaultView(), scaleMode: st.Scale, homeShown: float32(st.RightBars),
 		series: map[int64]*series{}, paneViews: map[int64]*paneView{}, textBox: map[int64]ui.Rect{},
@@ -155,7 +163,26 @@ func (c *cell) saved() chartSettings {
 		compares = append(compares, compareSpec{Symbol: cs.Symbol, Color: cs.Color, Hidden: cs.Hidden})
 	}
 	return chartSettings{Symbol: c.symbol, Interval: c.interval, Indicators: c.indicators, Compares: compares,
+		ChartType: c.chartType, ChartTypeSet: c.chartTypeSet,
+		TPOProfileModes: maps.Clone(c.tpoProfileModes), TPOProfileMerges: maps.Clone(c.tpoProfileMerges),
 		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct}
+}
+
+func (a *application) chartType() string {
+	if a.cell != nil && a.cell.chartTypeSet {
+		return a.cell.chartType
+	}
+	return a.set.Chart.Type
+}
+
+func (a *application) setChartType(typ string) {
+	typ = normalizedChartType(typ)
+	if a.cell == nil {
+		a.set.Chart.Type = typ
+		return
+	}
+	a.cell.chartType, a.cell.chartTypeSet = typ, true
+	a.cell.dispCache = displayBarCache{}
 }
 
 // on runs fn with c as the cell, as for building, drawing or handling it.

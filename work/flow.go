@@ -160,7 +160,7 @@ const gateReach = 7 * dayMs
 // that short.
 func (a *application) tradesNeed() (need int64, short bool) {
 	need = a.flowNeed()
-	if a.set.Chart.Type == "footprint" {
+	if a.chartType() == "footprint" {
 		need = min(need, a.fpNeed())
 	}
 	bars := a.live()

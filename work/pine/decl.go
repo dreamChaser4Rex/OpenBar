@@ -415,6 +415,22 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 	if !ok {
 		return cx{}, errAt(a[4].tok, "plot 的 style 要是固定的，如 plot.style_line")
 	}
+	lineStyleX := enumNum(a[15])
+	if given(a[15]) && a[15].k == kStr && a[15].konst {
+		if _, ok := enumCodes[a[15].ks]; !ok {
+			return cx{}, errAt(a[15].tok, "plot 的 linestyle 无效")
+		}
+	}
+	if given(lineStyleX) && lineStyleX.k != kFloat {
+		return cx{}, errAt(a[15].tok, "plot 的 linestyle 要是固定的，如 plot.linestyle_dashed")
+	}
+	if given(lineStyleX) && !lineStyleX.konst && !lineStyleX.simple {
+		return cx{}, errAt(a[15].tok, "plot 的 linestyle 要是固定的，如 plot.linestyle_dashed")
+	}
+	if lineStyleX.konst && (lineStyleX.kv < LineSolid || lineStyleX.kv > LineDotted || lineStyleX.kv != math.Trunc(lineStyleX.kv)) {
+		return cx{}, errAt(a[15].tok, "plot 的 linestyle 无效")
+	}
+	lineStyle, _ := konstNum(lineStyleX, LineSolid)
 	width, ok := konstNum(a[3], 1)
 	if !ok && !a[3].simple {
 		return cx{}, errAt(a[3].tok, "linewidth 要是固定的数")
@@ -424,13 +440,13 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 		return cx{}, errAt(a[6].tok, "histbase 要是固定的数")
 	}
 	hidden, shown := drawArgs(fmt.Sprintf("plot:%d", len(c.s.Plots)), a[11], a[10])
-	p := Plot{Title: title, Color: first, Dynamic: dynamic, Style: int(style), Width: width, Histbase: hb, Hidden: hidden, ForceOverlay: c.forced(a[14])}
+	p := Plot{Title: title, Color: first, Dynamic: dynamic, Style: int(style), LineStyle: int(lineStyle), Width: width, Histbase: hb, Hidden: hidden, ForceOverlay: c.forced(a[14])}
 	s := c.s
 	s.uniformPlots = append(s.uniformPlots, false)
 	s.plotColors = append(s.plotColors, col.kv)
 	c.s.Plots = append(c.s.Plots, p)
 	j := len(c.s.Plots) - 1
-	series, lw, off := a[0], a[3], or(a[7], 0)
+	series, lw, off, ls := a[0], a[3], or(a[7], 0), lineStyleX
 	if !off.simple {
 		return cx{}, errAt(a[7].tok, "offset 要是固定的数")
 	}
@@ -444,6 +460,18 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 			m.PlotOffset[j] = int(math.Round(off.f(m)))
 			if given(lw) {
 				m.PlotWidth[j] = lw.f(m)
+			}
+			if given(ls) {
+				style := int(lineStyle)
+				if !ls.konst {
+					v := ls.f(m)
+					if math.IsNaN(v) || v < LineSolid || v > LineDotted || v != math.Trunc(v) {
+						m.runErr("plot 的 linestyle 无效")
+						return nan
+					}
+					style = int(v)
+				}
+				m.PlotLineStyle[j] = style
 			}
 		}
 		return nan
@@ -776,6 +804,9 @@ func init() {
 		"bar_index":  func(_ *Machine, i int) float64 { return float64(i) },
 		"time":       func(m *Machine, i int) float64 { return float64(m.bars[i].T) },
 		"time_close": func(m *Machine, i int) float64 { return float64(m.bars[i].T + m.env.IntervalMs) },
+		"time_tradingday": func(m *Machine, i int) float64 {
+			return float64(m.timeTradingDay(m.bars[i].T))
+		},
 	} {
 		builtinVars[name] = func(*compiler) cx {
 			v := numX(func(m *Machine) float64 { return of(m, m.i) })
@@ -789,15 +820,16 @@ func init() {
 		}
 	}
 	series := map[string]func(m *Machine) float64{
-		"chart.bg_color":   func(m *Machine) float64 { return m.env.ChartBG },
-		"chart.fg_color":   func(m *Machine) float64 { return m.env.ChartFG },
-		"last_bar_index":   func(m *Machine) float64 { return float64(m.n - 1) },
-		"last_bar_time":    func(m *Machine) float64 { return float64(m.bars[m.n-1].T) },
-		"timenow":          func(m *Machine) float64 { return float64(time.Now().UnixMilli()) },
-		"syminfo.mintick":  func(m *Machine) float64 { return m.tick() },
-		"barstate.isfirst": func(m *Machine) float64 { return boolF(m.i == 0) },
-		"barstate.islast":  func(m *Machine) float64 { return boolF(m.i == m.n-1) },
-		"barstate.isnew":   func(m *Machine) float64 { return 1 },
+		"chart.bg_color":      func(m *Machine) float64 { return m.env.ChartBG },
+		"chart.fg_color":      func(m *Machine) float64 { return m.env.ChartFG },
+		"chart.is_heikinashi": func(*Machine) float64 { return 0 },
+		"last_bar_index":      func(m *Machine) float64 { return float64(m.n - 1) },
+		"last_bar_time":       func(m *Machine) float64 { return float64(m.bars[m.n-1].T) },
+		"timenow":             func(m *Machine) float64 { return float64(time.Now().UnixMilli()) },
+		"syminfo.mintick":     func(m *Machine) float64 { return m.tick() },
+		"barstate.isfirst":    func(m *Machine) float64 { return boolF(m.i == 0) },
+		"barstate.islast":     func(m *Machine) float64 { return boolF(m.i == m.n-1) },
+		"barstate.isnew":      func(m *Machine) float64 { return 1 },
 		"barstate.isconfirmed": func(m *Machine) float64 {
 			return boolF(m.i < m.n-1 || m.env.LastClosed)
 		},

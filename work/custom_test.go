@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"candle/lang"
 	"candle/market"
 	"candle/pine"
 )
@@ -46,6 +47,95 @@ func write(t *testing.T, path, src string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPineImportErrorUsesSelectedLanguage(t *testing.T) {
+	before := lang.Shown()
+	t.Cleanup(func() { lang.Set(before) })
+	lang.Set("en")
+
+	src := "//@version=6\nindicator(\"x\")\nimport TradingView/ta/7 as ta\nplot(ta.sma(close, 14))"
+	_, err := pine.Compile(src)
+	if err == nil {
+		t.Fatal("script with a library import compiled")
+	}
+	if got, want := err.Error(), "OpenBar does not support importing libraries"; got != want {
+		t.Fatalf("diagnostic = %q, want %q", got, want)
+	}
+	if got, want := errorText(src, err), "Line 3: OpenBar does not support importing libraries"; got != want {
+		t.Fatalf("error text = %q, want %q", got, want)
+	}
+}
+
+func TestCustomScriptWithOptionalEventAnchorsRuns(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Profile.pine"), `//@version=6
+indicator("Profile")
+anchor = input.string("Session", options = ["Session", "Earnings", "Dividends", "Splits"])
+newPeriod = switch anchor
+    "Session" => timeframe.change("D")
+    "Earnings" => request.earnings(syminfo.tickerid, earnings.actual, barmerge.gaps_on, barmerge.lookahead_on, ignore_invalid_symbol = true)
+    "Dividends" => request.dividends(syminfo.tickerid, dividends.gross, barmerge.gaps_on, barmerge.lookahead_on, ignore_invalid_symbol = true)
+    "Splits" => request.splits(syminfo.tickerid, splits.denominator, barmerge.gaps_on, barmerge.lookahead_on, ignore_invalid_symbol = true)
+    => false
+plot(newPeriod ? time_tradingday : na)
+`)
+	files, changed := readScripts(dir, files)
+	if !changed {
+		t.Fatal("new script was not detected")
+	}
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Profile")
+	if ind == nil {
+		t.Fatal("valid default Session script was not added to the chart")
+	}
+	k, _ := kindOf(ind.Kind)
+	s := a.seriesFor(ind)
+	if s.vm == nil || s.vm.Err != nil {
+		t.Fatalf("script machine = %+v", s.vm)
+	}
+	if k.script == nil || len(k.script.Warnings) != 3 {
+		t.Fatalf("event-source warnings = %+v", k.script)
+	}
+}
+
+func TestImportedTimezoneScriptRunsOnChart(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Timezone.pine"), `//@version=6
+indicator("Imported timezone")
+import boitoki/AwesomeColor/4 as ac
+import n00btraders/Timezone/1 as tz
+zone = input.enum(tz.TimezoneID.EXCHANGE, "Timezone")
+style = input.string("Dotted", options = ["Solid", "Dotted"])
+getStyle(value) =>
+    switch value
+        "Solid" => plot.linestyle_solid
+        "Dotted" => plot.linestyle_dotted
+plot(timestamp(year = year(time), month = month(time), day = dayofmonth(time), timezone = tz.tostring(zone)), linestyle = getStyle(style))
+plot(na("text") ? 1 : chart.is_heikinashi ? 1 : 0)
+`)
+	files, changed := readScripts(dir, files)
+	if !changed {
+		t.Fatal("new imported script was not detected")
+	}
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Timezone")
+	if ind == nil {
+		t.Fatal("valid imported script was not added to the chart")
+	}
+	k, _ := kindOf(ind.Kind)
+	s := a.seriesFor(ind)
+	if s.vm == nil || s.vm.Err != nil {
+		t.Fatalf("script machine = %+v", s.vm)
+	}
+	if k.script == nil || len(k.script.Warnings) != 2 {
+		t.Fatalf("import warnings = %+v", k.script)
+	}
+	if got := s.vm.PlotLineStyle[0]; got != 2 {
+		t.Fatalf("plot line style = %d, want dotted (2)", got)
 	}
 }
 

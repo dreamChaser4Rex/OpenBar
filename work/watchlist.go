@@ -738,7 +738,7 @@ func (a *application) sectionHeading(t *ui.Theme, k palette, r watchRow) {
 	h.OnClick(func() { a.fold(r.sec.key) })
 	if d := a.deck(); d != nil { // the user's own section: renamed and deleted here
 		name := r.sec.key
-		h.ContextMenu(func(m *ui.Menu) {
+		h.PopoverMenu(func(m *ui.Menu) {
 			deck := a.deck()
 			if deck == nil {
 				return

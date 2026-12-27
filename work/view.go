@@ -312,12 +312,12 @@ func (a *application) dialogs(sk skin) {
 }
 
 // The top bar's folds, each taking more off it so that it fits with
-// dragRoom left empty: the words of 指标, 警报 and 回放, then the stream's
+// dragRoom left empty: first the action buttons' padding, then the stream's
 // state but its dot, the drawings' undo and redo, and a future's ETH and
 // RTH but the one chosen; last the row of starred bar sizes: what the user
 // asked to have there goes after the rest.
 const (
-	foldWords = 1 + iota
+	foldCompact = 1 + iota
 	foldMore
 	foldStarred
 )
@@ -354,6 +354,9 @@ func (a *application) toolbar(t *ui.Theme, k palette) {
 		right = ui.Row().Key("bar-right").Style(mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center))
 		right.Children(func() {
 			ui.DynamicOn(modelValue(a, func() updateStage { return a.upd.stage }).Get, func(updateStage) { a.updateBadge(t, k) })
+			a.indicatorsButton(t, k)
+			a.alertsButton(t, k)
+			ui.DynamicOn(modelValue(a, func() [3]bool { return [3]bool{a.replay.active, a.replay.picking, len(a.live()) >= 2} }).Get, func([3]bool) { a.replayButton(t, k) })
 			a.snapshotButton(t, k)
 			ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Watchlist }).Get, func(string) { a.watchButton(t, k) })
 			a.gearButton(t, k)
@@ -391,7 +394,7 @@ func (a *application) toolbarLeft(t *ui.Theme, k palette) {
 	divider(k)
 	a.intervalBar(t, k)
 	divider(k)
-	ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Type }).Get, func(string) { a.chartTypeButton(t, k) })
+	ui.DynamicOn(modelValue(a, func() string { return a.chartType() }).Get, func(string) { a.chartTypeButton(t, k) })
 	divider(k)
 	if hasSessions(a.symbol) { // ETH or RTH
 		ui.DynamicOn(modelValue(a, func() bool {
@@ -411,9 +414,6 @@ func (a *application) toolbarLeft(t *ui.Theme, k palette) {
 		}).Get, func(priceSettings) { a.priceControls() })
 		divider(k)
 	}
-	a.indicatorsButton(t, k)
-	a.alertsButton(t, k)
-	ui.DynamicOn(modelValue(a, func() [3]bool { return [3]bool{a.replay.active, a.replay.picking, len(a.live()) >= 2} }).Get, func([3]bool) { a.replayButton(t, k) })
 	a.toolsButton(t, k)
 	a.layoutButton(t, k)
 	if a.bar.fold < foldMore {
@@ -902,7 +902,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			return took
 		})
 	}).
-		ContextMenu(func(m *ui.Menu) {
+		PopoverMenu(func(m *ui.Menu) {
 			// While drawing or measuring, a right-click only goes back to the
 			// cursor, as in TradingView: a menu left empty does not open.
 			if a.tool != "" || cl.creating != nil || cl.ruler.state == rulerFollows {
@@ -1243,6 +1243,12 @@ func cornerButton(k palette, text, tip string, on bool) ui.Element {
 // them come and go with the price and the layout.
 func (a *application) chartMenu(m *ui.Menu, price float64, x, y float32) {
 	st := &a.set.Chart
+	if a.chartType() == "tpo" {
+		if key, ok := a.tpoProfileAt(x); ok {
+			a.tpoContextMenu(m, key)
+			return
+		}
+	}
 	if d := a.drawingByID(a.menuDrawing); d != nil {
 		a.stackMenu(m, d.ID)
 		if id := d.ID; alertable(d) {
@@ -1855,7 +1861,7 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 	if market.IsListed(sym) {
 		head, sub = "", strings.TrimSpace(a.after(sym))
 	}
-	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(quoteRowH), mygostyle.NoShrink(true), mygostyle.Padding(0, watchRemovePad, 0, 16), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).ContextMenu(func(m *ui.Menu) { a.rowMenu(m, sym) })
+	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(quoteRowH), mygostyle.NoShrink(true), mygostyle.Padding(0, watchRemovePad, 0, 16), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).PopoverMenu(func(m *ui.Menu) { a.rowMenu(m, sym) })
 	hovered := ui.NewSignal(false)
 	row.OnHover(hovered.Set).OnClick(func() {
 		if sym != a.symbol {

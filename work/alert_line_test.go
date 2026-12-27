@@ -94,8 +94,9 @@ func TestLineAlertMadeAndEdited(t *testing.T) {
 			choose := func(item string) {
 				t.Helper()
 				tt.RightClickAt(a.onLine(id))
-				if err := tt.ChooseMenuItem(item); err != nil {
-					t.Fatalf("%v in %q", err, tt.Menu())
+				tt.Frame()
+				if err := chooseContextMenuItem(tt, item); err != nil {
+					t.Fatalf("%v in %q", err, tt.Texts())
 				}
 				tt.Frame()
 				tt.Frame()
@@ -268,7 +269,8 @@ func TestLineAlertDeletedLine(t *testing.T) {
 	stream(a, a.cell, a.bars, func(hear func(int, float64)) {
 		hear(0, 1000)
 		tt.RightClickAt(a.onLine(id))
-		if err := tt.ChooseMenuItem("删除全部画线（1）"); err != nil {
+		tt.Frame()
+		if err := chooseContextMenuItem(tt, "删除全部画线（1）"); err != nil {
 			t.Fatal(err)
 		}
 		hear(0, 1015)

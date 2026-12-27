@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -421,7 +422,7 @@ func pctText(v float64, d int) string {
 // defined by their own body).
 func (a *application) barRising(bars []market.Bar, i int) bool {
 	b := bars[i]
-	if a.set.Chart.PrevClose && a.set.Chart.Type != "heikin" && a.set.Chart.Type != "renko" && i > 0 {
+	if a.set.Chart.PrevClose && a.chartType() != "heikin" && a.chartType() != "renko" && i > 0 {
 		return b.C >= bars[i-1].C
 	}
 	return b.C >= b.O
@@ -561,6 +562,7 @@ type chartBaseKey struct {
 	dpi                 float32
 	gen                 int
 	sym, interval, lang string
+	chartType           string
 	legend              ui.Rect
 	hidden, replay      bool
 	selection           int64
@@ -596,6 +598,9 @@ type chartRenderState struct {
 	overlay      chartOverlay
 	timer        barCountdown
 	paints       uint64
+	fpsSince     time.Time
+	fpsFrames    int
+	fps          int
 	anchors      map[int64]avwapMemo
 	profiles     map[int64]vpvrMemo
 	compares     []projectedCompare
@@ -695,7 +700,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		active := useLayer && state.layer.Valid() && background.A == 255 && a.canCacheChart(r, hy, over) && max(r.W, r.H)*p.Scale() < 8192
 		if active {
 			key := chartBaseKey{
-				box: r, dpi: p.Scale(), model: state.model, style: a.set.Chart, palette: k,
+				box: r, dpi: p.Scale(), model: state.model, style: a.set.Chart, palette: k, chartType: a.chartType(),
 				view: a.view, scale: a.scale, paneFocus: a.paneFocus, bars: a.barStamp(a.bars), gen: a.gen,
 				sym: a.symbol, interval: a.interval, lang: lang.Shown(),
 				hidden: a.set.HideDrawings, replay: a.replay.active, selection: a.sel, active: a.active,
@@ -746,7 +751,9 @@ func (a *application) canCacheChart(r ui.Rect, hy float32, over bool) bool {
 }
 
 func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy float32, over bool, timer *barCountdown, retained bool) chartOverlay {
-	st := &a.set.Chart
+	chartStyle := a.set.Chart
+	chartStyle.Type = a.chartType()
+	st := &chartStyle
 	bottom := r.Y + r.H - timeH // the top of the time axis
 	mainH, panes := a.layout(r.H - timeH)
 	plot := ui.Rect{X: r.X, Y: r.Y, W: r.W - axisW, H: mainH}
@@ -819,6 +826,9 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	priceText := func(price float64) string {
 		if pct {
 			return pctText((price/ref-1)*100, 2)
+		}
+		if st.ShortNumbers {
+			return formatShortPrice(price, d)
 		}
 		return formatPrice(price, d)
 	}
@@ -954,7 +964,11 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			}
 		} else {
 			for _, pr := range priceTicks(pBottom, pTop, count, ax.log) {
-				marks = append(marks, mark{mid(y(pr)), formatPrice(pr, min(max(d, stepDecimals(pr)), 10))})
+				markText := formatPrice(pr, min(max(d, stepDecimals(pr)), 10))
+				if st.ShortNumbers {
+					markText = formatShortPrice(pr, min(max(d, stepDecimals(pr)), 10))
+				}
+				marks = append(marks, mark{mid(y(pr)), markText})
 			}
 		}
 		hgrid, labelled := st.HorzColor.or(k.grid), float32(-1e9)
@@ -1025,8 +1039,10 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			overlays := canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true,
 				hx: r.X + hx, hy: r.Y + hy, over: over}
 			a.drawOverlays(overlays, true)
-			if !a.drawIntraday(p, plot, bars, v, from, to, y, k) {
-				a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
+			if a.chartType() != "tpo" || st.TPO.ShowMainChart {
+				if !a.drawIntraday(p, plot, bars, v, from, to, y, k) {
+					a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
+				}
 			}
 			a.drawOverlays(overlays, false)
 			a.drawLiqProfile(p, plot, y, k)
@@ -1095,6 +1111,31 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		}
 	}
 
+	if st.MemoryUsage || st.FPSCounter {
+		var lines []ui.Span
+		if st.MemoryUsage {
+			var memory runtime.MemStats
+			runtime.ReadMemStats(&memory)
+			lines = append(lines, span(lang.F("内存 %s", formatVolume(float64(memory.HeapAlloc))), 10, k.muted, 0))
+		}
+		if st.FPSCounter {
+			state := a.cell.renderState()
+			now := p.Now()
+			if state.fpsSince.IsZero() {
+				state.fpsSince = now
+			}
+			state.fpsFrames++
+			if elapsed := now.Sub(state.fpsSince); elapsed >= time.Second {
+				state.fps = int(float64(state.fpsFrames) / elapsed.Seconds())
+				state.fpsFrames = 0
+				state.fpsSince = now
+			}
+			lines = append(lines, span(lang.F("FPS %d", state.fps), 10, k.muted, 0))
+		}
+		for i, line := range lines {
+			label(p, plot.X+8, plot.Y+14+float32(i*14), line, alignStart)
+		}
+	}
 	return chartOverlay{panes, scales, dm, ref, d}
 }
 
@@ -1118,6 +1159,9 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		if st.Scale == "percent" && o.ref > 0 {
 			return pctText((pr/o.ref-1)*100, 2)
 		}
+		if st.ShortNumbers {
+			return formatShortPrice(pr, o.decimals)
+		}
 		return formatPrice(pr, o.decimals)
 	}
 	coverTimer := func(y float32) {
@@ -1128,7 +1172,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 
 	// The crosshair runs down every pane; its line across, and the label on
 	// the axis, are in the pane the pointer is in.
-	if over && hx >= 0 && hx < plot.W && hy >= 0 && r.Y+hy < bottom {
+	if !st.HideCrosshair && over && hx >= 0 && hx < plot.W && hy >= 0 && r.Y+hy < bottom {
 		slot, t := a.hoverSlot(hx)
 		cx, cy := mid(plot.X+v.x(slot, plot.W, n)), mid(r.Y+hy)
 		cross := st.Cross.or(k.cross)
@@ -1158,28 +1202,41 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 
 	a.drawPicking(p, plot, bottom, v, k, size, hx, hy, over)
 
+	if st.MouseCoordinates && over && hx >= 0 && hx < plot.W && r.Y+hy >= plot.Y && r.Y+hy <= plot.Y+plot.H {
+		_, at := a.hoverSlot(hx)
+		mouseX, mouseY := plot.X+hx, r.Y+hy
+		sp := span(priceText(priceAt(mouseY))+" · "+time.UnixMilli(at).In(st.loc()).Format("2006-01-02 15:04"), size, k.text, 500)
+		w, h := paintTextSize(p, 0, sp)
+		x := min(max(mouseX+12, plot.X+4), max(plot.X+4, plot.X+plot.W-w-12))
+		y := min(max(mouseY-12, plot.Y+h+4), plot.Y+plot.H-4)
+		p.Fill(ui.Rect{X: x - 6, Y: y - h/2 - 3, W: w + 12, H: h + 6}, k.field, 3)
+		label(p, x, y, sp, alignStart)
+	}
+
 	// The crosshair on another chart of the layout: down this one at its
 	// time, and across at its price on the same market.
-	if i, ok := a.syncedSlot(); ok && !over {
-		cx := mid(plot.X + v.x(i, plot.W, n))
-		if cx < plot.X || cx > plot.X+plot.W {
-			return
-		}
-		cross := st.Cross.or(k.cross)
-		dash(p, cx, plot.Y, cx, bottom, px, cross, st.CrossStyle)
-		if pr := a.cross.price; plot.H > 0 && a.cross.from.symbol == a.symbol && !math.IsNaN(pr) {
-			if cy := mid(y(pr)); cy >= plot.Y && cy <= plot.Y+plot.H {
-				dash(p, plot.X, cy, plot.X+plot.W, cy, px, cross, st.CrossStyle)
-				coverTimer(cy)
-				p.Fill(ui.Rect{X: plot.X + plot.W, Y: cy - 10, W: axisW, H: 20}, k.label, 2)
-				label(p, axisX, cy, span(priceText(pr), size+0.5, k.onLabel, 0), alignStart)
+	if !st.HideCrosshair {
+		if i, ok := a.syncedSlot(); ok && !over {
+			cx := mid(plot.X + v.x(i, plot.W, n))
+			if cx < plot.X || cx > plot.X+plot.W {
+				return
 			}
+			cross := st.Cross.or(k.cross)
+			dash(p, cx, plot.Y, cx, bottom, px, cross, st.CrossStyle)
+			if pr := a.cross.price; plot.H > 0 && a.cross.from.symbol == a.symbol && !math.IsNaN(pr) {
+				if cy := mid(y(pr)); cy >= plot.Y && cy <= plot.Y+plot.H {
+					dash(p, plot.X, cy, plot.X+plot.W, cy, px, cross, st.CrossStyle)
+					coverTimer(cy)
+					p.Fill(ui.Rect{X: plot.X + plot.W, Y: cy - 10, W: axisW, H: 20}, k.label, 2)
+					label(p, axisX, cy, span(priceText(pr), size+0.5, k.onLabel, 0), alignStart)
+				}
+			}
+			ts := span(st.crossTime(timeAt(bars, float32(i), ivMs), ivMs), size+0.5, k.onLabel, 0)
+			w, _ := paintTextSize(p, 0, ts)
+			bx := min(max(cx-w/2-8, plot.X), plot.X+plot.W-w-16)
+			p.Fill(ui.Rect{X: bx, Y: bottom + 3, W: w + 16, H: timeH - 6}, k.label, 2)
+			label(p, bx+8, bottom+timeH/2, ts, alignStart)
 		}
-		ts := span(st.crossTime(timeAt(bars, float32(i), ivMs), ivMs), size+0.5, k.onLabel, 0)
-		w, _ := paintTextSize(p, 0, ts)
-		bx := min(max(cx-w/2-8, plot.X), plot.X+plot.W-w-16)
-		p.Fill(ui.Rect{X: bx, Y: bottom + 3, W: w + 16, H: timeH - 6}, k.label, 2)
-		label(p, bx+8, bottom+timeH/2, ts, alignStart)
 	}
 }
 
@@ -1245,7 +1302,9 @@ func covered(y float32, taken [][2]float32) bool {
 
 // drawBars draws bars from..to as the chart type has them, bw wide.
 func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []market.Bar, v view, from, to int, y func(float64) float32, basePrice float64, bw, px float32, mid, snap func(float32) float32) {
-	st := &a.set.Chart
+	chartStyle := a.set.Chart
+	chartStyle.Type = a.chartType()
+	st := &chartStyle
 	n := len(bars)
 	barCol := a.scriptBarColors()
 	// bw is odd, centered on a pixel's middle; an even wick takes a body one
@@ -1371,6 +1430,8 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 		}
 	case "footprint":
 		a.drawFootprint(p, plot, k, bars, v, from, to, y, px, snap, candles)
+	case "tpo":
+		a.drawTPO(p, plot, k, bars, v, from, to, y, px)
 	default:
 		candles(from, to)
 	}
@@ -1380,7 +1441,9 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 // the candles shows them: the bar under the crosshair, else the newest; the
 // status line settings pick the parts.
 func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
-	st := &a.set.Chart
+	chartStyle := a.set.Chart
+	chartStyle.Type = a.chartType()
+	st := &chartStyle
 	bars, brickSize := a.displayBars()
 	if len(bars) == 0 {
 		return nil, nil

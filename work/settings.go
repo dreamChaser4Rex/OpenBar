@@ -270,12 +270,16 @@ type autoRunState struct {
 	Edit        *autoRunSettings `json:",omitempty"` // per-run settings for the next arm; credentials are never stored
 }
 
-// chartSettings are a chart's: its market, its bars, its indicators and its comparisons.
+// chartSettings are a chart's type, market, bars, indicators and comparisons.
 type chartSettings struct {
-	Symbol     string
-	Interval   string
-	Indicators []indicator
-	Compares   []compareSpec `json:",omitempty"`
+	Symbol           string
+	Interval         string
+	Indicators       []indicator
+	Compares         []compareSpec    `json:",omitempty"`
+	ChartType        string           `json:",omitempty"`
+	ChartTypeSet     bool             `json:",omitempty"`
+	TPOProfileModes  map[int64]string `json:",omitempty"`
+	TPOProfileMerges map[int64]int64  `json:",omitempty"`
 	// IndCollapsed folds away the rows of the indicators over the candles;
 	// CompareAutoPct is that a comparison switched the scale to percent,
 	// which taking the last one off switches back.
@@ -461,7 +465,30 @@ func parseSettings(data []byte) settings {
 	fixKept(&s)
 	fixTabs(&s)
 	fixWindows(&s)
+	fixChartTypes(&s)
 	return s
+}
+
+func fixChartTypes(s *settings) {
+	fix := func(charts []chartSettings) {
+		for i := range charts {
+			cs := &charts[i]
+			if !cs.ChartTypeSet {
+				cs.ChartType, cs.ChartTypeSet = s.Chart.Type, true
+			}
+			cs.ChartType = normalizedChartType(cs.ChartType)
+		}
+	}
+	fix(s.Charts)
+	for i := range s.Tabs {
+		fix(s.Tabs[i].Charts)
+	}
+	for i := range s.Windows {
+		fix(s.Windows[i].Charts)
+	}
+	for i := range s.Workspaces {
+		fix(s.Workspaces[i].Charts)
+	}
 }
 
 // favIntervals is keys as the top bar shows them: bar sizes of intervals
@@ -490,6 +517,9 @@ func (cs *chartSettings) fix() {
 	}
 	cs.Indicators = fixIndicators(cs.Indicators)
 	cs.Compares = fixCompares(cs.Compares, cs.Symbol)
+	if cs.ChartTypeSet {
+		cs.ChartType = normalizedChartType(cs.ChartType)
+	}
 }
 
 var settingsJSON = sync.Pool{New: func() any { return new(bytes.Buffer) }}

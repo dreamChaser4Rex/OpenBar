@@ -139,13 +139,14 @@ const (
 
 // Plot is a series the script draws.
 type Plot struct {
-	Title    string
-	Color    uint32 // the color it starts with, when it has one color
-	Dynamic  bool   // its color changes from bar to bar
-	Style    int
-	Width    float64
-	Histbase float64
-	Hidden   bool // display.none: worked out, not drawn
+	Title     string
+	Color     uint32 // the color it starts with, when it has one color
+	Dynamic   bool   // its color changes from bar to bar
+	Style     int
+	LineStyle int
+	Width     float64
+	Histbase  float64
+	Hidden    bool // display.none: worked out, not drawn
 	// ForceOverlay draws it over the candles, its script in a pane.
 	ForceOverlay bool
 }
@@ -254,6 +255,7 @@ type Env struct {
 	Period     string // timeframe.period: "1", "60", "240", "D", "W"
 	Loc        *time.Location
 	DayOf      func(t int64) int64 // which trading day the bar opening at t is in
+	TradingDay func(t int64) int64 // UTC midnight of the trading day containing t
 	LastClosed bool                // whether the newest bar is complete
 	// TradeFrom is the bar a strategy starts trading on. Those before it
 	// only warm its indicators up: no order is taken on them and the result
@@ -268,24 +270,25 @@ type Env struct {
 
 // Machine runs a script on bars and holds what it worked out.
 type Machine struct {
-	Plots       [][]float64 // by plot then bar, NaN for none
-	PlotColors  [][]float64 // packed colors, NaN for none: not drawn
-	PlotOffset  []int       // bars to the right each plot is drawn
-	PlotWidth   []float64
-	PlotCandles []CandleSeries
-	HlinePrice  []float64
-	HlineColor  []float64
-	FillColors  [][]float64
-	FillTopVal  [][]float64
-	FillBotVal  [][]float64
-	FillTopCol  [][]float64
-	FillBotCol  [][]float64
-	BgColors    [][]float64
-	BgOff       []int // bars to the right each background is drawn
-	BarColors   [][]float64
-	BarColorOff []int
-	ShapeVals   [][]float64
-	ShapeCols   [][]float64
+	Plots         [][]float64 // by plot then bar, NaN for none
+	PlotColors    [][]float64 // packed colors, NaN for none: not drawn
+	PlotOffset    []int       // bars to the right each plot is drawn
+	PlotWidth     []float64
+	PlotLineStyle []int
+	PlotCandles   []CandleSeries
+	HlinePrice    []float64
+	HlineColor    []float64
+	FillColors    [][]float64
+	FillTopVal    [][]float64
+	FillBotVal    [][]float64
+	FillTopCol    [][]float64
+	FillBotCol    [][]float64
+	BgColors      [][]float64
+	BgOff         []int // bars to the right each background is drawn
+	BarColors     [][]float64
+	BarColorOff   []int
+	ShapeVals     [][]float64
+	ShapeCols     [][]float64
 	// ShapeTextCols are the shapes' text colors by bar, NaN where the
 	// shape's TextColor holds.
 	ShapeTextCols [][]float64
@@ -303,38 +306,40 @@ type Machine struct {
 	Strategy   *StrategyResult
 	Err        error // what stopped it
 
-	s             *Script
-	bars          []market.Bar
-	secFrom       int
-	generation    uint64
-	prefix        barPrefix
-	lastTime      int64
-	usedDay       bool
-	tradingDays   map[int64]int64
-	projectedTime bool
-	savedStrings  []string
-	savedLogs     []LogEntry
-	env           Env
-	inputs        []float64
-	i, n          int
-	regs          []float64
-	histories     []int
-	masks         []int
-	constants     map[uint64][]float64
-	writable      [][]float64
-	buf           [][]float64
-	str           []string
-	jump          int
-	strat         *strategyState
-	arrs          arrays // by id
-	obj           objects
-	savedObjectID int
-	marks         reach
-	savedStrat    *strategyState  // working orders and summary as the newest bar began
-	savedAt       int             // bar to which the live journal rolls back
-	lastFrom      int             // actual start bar of the last Run, for tests
-	secs          map[int]*secRun // request.security's longer bars and values, by call
-	parent        *Machine        // the script's, for request.security's expression: what it reads of it
+	s               *Script
+	bars            []market.Bar
+	secFrom         int
+	generation      uint64
+	prefix          barPrefix
+	lastTime        int64
+	usedDay         bool
+	tradingDays     map[int64]int64
+	usedTradingDay  bool
+	tradingDayTimes map[int64]int64
+	projectedTime   bool
+	savedStrings    []string
+	savedLogs       []LogEntry
+	env             Env
+	inputs          []float64
+	i, n            int
+	regs            []float64
+	histories       []int
+	masks           []int
+	constants       map[uint64][]float64
+	writable        [][]float64
+	buf             [][]float64
+	str             []string
+	jump            int
+	strat           *strategyState
+	arrs            arrays // by id
+	obj             objects
+	savedObjectID   int
+	marks           reach
+	savedStrat      *strategyState  // working orders and summary as the newest bar began
+	savedAt         int             // bar to which the live journal rolls back
+	lastFrom        int             // actual start bar of the last Run, for tests
+	secs            map[int]*secRun // request.security's longer bars and values, by call
+	parent          *Machine        // the script's, for request.security's expression: what it reads of it
 }
 
 // Shows is whether item key shows in where (DisplayPane, DisplayStatusLine,
@@ -376,24 +381,35 @@ func (m *Machine) samePrefix(bars []market.Bar, env Env) bool {
 	if m.env.TradeFrom != env.TradeFrom || m.env.Ticker != env.Ticker || m.env.IntervalMs != env.IntervalMs || m.env.Period != env.Period || m.env.Loc != env.Loc || math.Float64bits(m.env.Tick) != math.Float64bits(env.Tick) {
 		return false
 	}
-	return m.prefix.matches(bars[:m.n-1]) && (!m.usedDay || m.sameCalendar(env))
+	return m.prefix.matches(bars[:m.n-1]) && ((!m.usedDay && !m.usedTradingDay) || m.sameCalendar(env))
 }
 
 // Closures with the same code can capture different calendars. Verify the
 // dates the script actually used. A failing callback is rerun at its bar so
 // the VM reports the ordinary script error and location.
 func (m *Machine) sameCalendar(env Env) (same bool) {
-	if env.DayOf == nil || m.env.DayOf == nil {
-		return env.DayOf == nil && m.env.DayOf == nil
-	}
 	defer func() {
 		if recover() != nil {
 			same = false
 		}
 	}()
-	for t, day := range m.tradingDays {
-		if env.DayOf(t) != day {
+	if m.usedDay {
+		if (env.DayOf == nil) != (m.env.DayOf == nil) {
 			return false
+		}
+		if env.DayOf != nil {
+			for t, day := range m.tradingDays {
+				if env.DayOf(t) != day {
+					return false
+				}
+			}
+		}
+	}
+	if m.usedTradingDay {
+		for t, day := range m.tradingDayTimes {
+			if timeTradingDayFor(env, t) != day {
+				return false
+			}
 		}
 	}
 	return true
@@ -480,6 +496,8 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 		if m.secFrom == 0 {
 			m.usedDay = false
 			clear(m.tradingDays)
+			m.usedTradingDay = false
+			clear(m.tradingDayTimes)
 			m.projectedTime = false
 		}
 		if s.IsStrategy {
@@ -605,10 +623,11 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	m.ShapeCols = growAll(m.ShapeCols, len(s.Shapes))
 	m.ShapeTextCols = growAll(m.ShapeTextCols, len(s.Shapes))
 	m.AlertVals = growAll(m.AlertVals, len(s.Alerts))
-	if len(m.PlotOffset) != len(s.Plots) {
-		m.PlotOffset, m.PlotWidth = make([]int, len(s.Plots)), make([]float64, len(s.Plots))
+	if len(m.PlotOffset) != len(s.Plots) || len(m.PlotLineStyle) != len(s.Plots) {
+		m.PlotOffset, m.PlotWidth, m.PlotLineStyle = make([]int, len(s.Plots)), make([]float64, len(s.Plots)), make([]int, len(s.Plots))
 		for j, p := range s.Plots {
 			m.PlotWidth[j] = p.Width
+			m.PlotLineStyle[j] = p.LineStyle
 		}
 	}
 	if len(m.HlinePrice) != len(s.Hlines) {

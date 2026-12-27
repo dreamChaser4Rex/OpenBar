@@ -601,11 +601,10 @@ var (
 	alarmIcon = svg("<circle cx='8' cy='8.8' r='5'/><path d='M8 6.3v2.6l1.7 1.1M2.4 3.6l2-1.6M13.6 3.6l-2-1.6'/>")
 )
 
-// alertsButton, beside 指标, opens the alerts: a bell and 警报, and the
-// number watching.
+// alertsButton, beside 指标, opens the alerts: a bell and the number watching.
 func (a *application) alertsButton(t *ui.Theme, k palette) {
 	pad := float32(10)
-	if a.bar.fold >= foldWords {
+	if a.bar.fold >= foldCompact {
 		pad = 7
 	}
 	b := ui.Row().Key("alerts").Style(mygostyle.Height(28), mygostyle.Padding(0, pad), mygostyle.Gap(6), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).
@@ -618,9 +617,6 @@ func (a *application) alertsButton(t *ui.Theme, k palette) {
 	}
 	b.Children(func() {
 		ui.Icon(alarmIcon).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.TextColor(t.Text))
-		if a.bar.fold < foldWords {
-			fixedText(ui.Span{Text: lang.T("警报"), Style: mygostyle.Of(mygostyle.FontSize(13.5), mygostyle.FontWeight(500), mygostyle.TextColor(t.Text))})
-		}
 		if n := a.activeAlertCount(); n > 0 {
 			pill(strconv.Itoa(n), k.amber, 16)
 		}

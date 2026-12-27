@@ -405,7 +405,7 @@ func TestObjectTree(t *testing.T) {
 	// From the chart's menu too.
 	click(t, tt, "关闭对象树")
 	tt.RightClickAt(testPoint(win(a, 400, 300)))
-	if err := tt.ChooseMenuItem("对象树…"); err != nil {
+	if err := chooseContextMenuItem(tt, "对象树…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -641,6 +641,19 @@ func TestWave4TopBarFits(t *testing.T) {
 					}
 				}
 				row = append(row, r)
+				if width >= 1320 && (label == "指标" || label == "警报" || label == "回放") && r.W > 50 {
+					t.Errorf("%d wide: %s still shows its word in a %.0fpx button", width, label, r.W)
+				}
+			}
+			indicator, _ := tt.Find("指标")
+			alert, _ := tt.Find("警报")
+			replay, _ := tt.Find("回放")
+			camera, _ := tt.Find("图表截图")
+			if indicator.X >= alert.X || alert.X >= replay.X || replay.X >= camera.X {
+				t.Errorf("%d wide: action icons are not grouped immediately before the camera", width)
+			}
+			if gap := camera.X - (replay.X + replay.W); gap > 16 {
+				t.Errorf("%d wide: replay is %.0fpx from the camera", width, gap)
 			}
 			state := map[bool]string{false: "实时", true: "回放中"}[replaying]
 			if r, ok := tt.Find(state); !ok || r.X+r.W > float32(width) {
@@ -652,9 +665,6 @@ func TestWave4TopBarFits(t *testing.T) {
 			}
 			if next, _ := tt.Find("图表截图"); next.X-(last.X+last.W) < dragRoom {
 				t.Errorf("%d wide: %v left to drag the window by", width, next.X-(last.X+last.W))
-			}
-			if r, _ := tt.Find("回放"); width >= 1320 && r.W < 44 {
-				t.Errorf("%d wide: 回放 without its word", width)
 			}
 		}
 		tt.Resize(1320, 820)
@@ -835,7 +845,7 @@ func TestWave4English(t *testing.T) {
 	look("measure")
 	tt.RightClickAt(testPoint(win(a, 400, 250)))
 	look("chart menu")
-	tt.CloseMenu()
+	closeContextMenu(tt)
 	a.clearRuler()
 	click(t, tt, "Object tree")
 	look("object tree")

@@ -141,6 +141,31 @@ func TestSessionStart(t *testing.T) {
 	}
 }
 
+func TestTradingDay(t *testing.T) {
+	nq, _ := InstrumentOf("CME:NQ")
+	aapl, _ := InstrumentOf("US:AAPL")
+	au, _ := InstrumentOf("SHFE:au")
+	ny := func(y int, m time.Month, d, h, min int) int64 {
+		return time.Date(y, m, d, h, min, 0, 0, newYork).UnixMilli()
+	}
+	utc := func(y int, m time.Month, d int) int64 {
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).UnixMilli()
+	}
+	for _, c := range []struct {
+		in   Instrument
+		at   int64
+		want int64
+	}{
+		{nq, ny(2026, 10, 29, 1, 30), utc(2026, 10, 29)},
+		{aapl, ny(2026, 10, 28, 15, 55), utc(2026, 10, 28)},
+		{au, time.Date(2026, 6, 5, 21, 0, 0, 0, shanghai).UnixMilli(), utc(2026, 6, 8)},
+	} {
+		if got := c.in.TradingDay(c.at); got != c.want {
+			t.Errorf("%s at %s: trading day %s, want %s", c.in.Code, time.UnixMilli(c.at).In(c.in.clock()), time.UnixMilli(got).UTC(), time.UnixMilli(c.want).UTC())
+		}
+	}
+}
+
 // Four hours are four hourly bars from the session's beginning: 18:00, 22:00,
 // 2:00… for a future, 9:30 and 13:30 for a stock. A group missing its first
 // bars is left out. A currency pair's day is its hours from midnight in

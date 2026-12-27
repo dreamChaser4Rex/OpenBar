@@ -4,7 +4,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -545,15 +544,15 @@ func TestRightClickPutsTheToolDown(t *testing.T) {
 			p := testPoint(win(a, 600, 150))
 			tt.RightClickAt(p)
 			tt.Frame()
-			if a.tool != "" || a.creating != nil || a.ruler.state != rulerOff || tt.Menu() != nil {
-				t.Fatalf("tool %q, creating %v, ruler %v, menu %v", a.tool, a.creating, a.ruler.state, tt.Menu())
+			if a.tool != "" || a.creating != nil || a.ruler.state != rulerOff || tt.SystemMenu() != nil || tt.HasText("重置图表") {
+				t.Fatalf("tool %q, creating %v, ruler %v, menu %v", a.tool, a.creating, a.ruler.state, contextMenuLabels(tt))
 			}
 			if ds := drawings(a); tc.kept == 0 && len(ds) != 0 || tc.kept != 0 && (len(ds) != 1 || len(ds[0].Pts) != tc.kept) {
 				t.Fatalf("kept %+v, want %d points", ds, tc.kept)
 			}
 			tt.RightClickAt(p)
-			if !slices.Contains(tt.Menu(), "重置图表") {
-				t.Fatalf("the next right-click's menu: %v", tt.Menu())
+			if !tt.HasText("重置图表") {
+				t.Fatalf("the next right-click's menu: %v", contextMenuLabels(tt))
 			}
 		})
 	}

@@ -259,7 +259,7 @@ func (a *application) syncTime() {
 	_, to := v.span(a.plotW, n)
 	newest := to >= n-1
 	edge := timeAt(srcBars, v.right(n), a.intervalMs())
-	renko := a.set.Chart.Type == "renko"
+	renko := a.chartType() == "renko"
 	for _, c := range a.cells[:a.shownCells()] {
 		if c == src || len(c.bars) == 0 || c.plotW <= 0 {
 			continue

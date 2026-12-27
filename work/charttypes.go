@@ -425,7 +425,7 @@ func (a *application) displayBarsOf(bars []market.Bar) ([]market.Bar, float64) {
 	if n == 0 {
 		return nil, 0
 	}
-	typ := a.set.Chart.Type
+	typ := a.chartType()
 	if typ != "heikin" && typ != "renko" {
 		return bars, 0
 	}
@@ -449,7 +449,7 @@ func (a *application) displayBarsOf(bars []market.Bar) ([]market.Bar, float64) {
 // barsTag distinguishes bar-transforming chart types so cached indicator
 // series recompute when switching to/from Heikin Ashi or Renko.
 func (a *application) barsTag(brickSize float64) string {
-	switch a.set.Chart.Type {
+	switch a.chartType() {
 	case "heikin":
 		return "heikin"
 	case "renko":
@@ -465,7 +465,7 @@ func (a *application) rawBarIndex(displayIdx int) int {
 	if n == 0 {
 		return 0
 	}
-	if a.set.Chart.Type != "renko" {
+	if a.chartType() != "renko" {
 		return min(max(displayIdx, 0), n-1)
 	}
 	bars, _ := a.displayBars()

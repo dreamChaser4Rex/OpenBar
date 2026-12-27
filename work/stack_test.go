@@ -50,8 +50,8 @@ func TestDrawingVisualOrder(t *testing.T) {
 	if a.sel != 1 {
 		t.Fatalf("a right-click on the box selected %d", a.sel)
 	}
-	if err := tt.ChooseMenuItem("视觉顺序", "置于底层"); err != nil {
-		t.Fatalf("%v in %v", err, tt.Menu())
+	if err := chooseContextMenuItem(tt, "视觉顺序", "置于底层"); err != nil {
+		t.Fatalf("%v in %v", err, contextMenuLabels(tt))
 	}
 	tt.Frame()
 	tt.Frame()

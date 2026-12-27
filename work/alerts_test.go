@@ -283,11 +283,11 @@ func TestAlertLineMenu(t *testing.T) {
 	y := a.bounds.Y + a.shown.y(price, a.axis)
 	for name, x := range map[string]float32{"line": a.bounds.X + 200, "label": a.bounds.X + a.plotW + 20} {
 		tt.RightClickAt(testPoint(x, y+2))
-		if m := tt.Menu(); !slices.Contains(m, edit) || !slices.Contains(m, del) {
+		if m := contextMenuLabels(tt); !slices.Contains(m, edit) || !slices.Contains(m, del) {
 			t.Fatalf("on the %s: %q", name, m)
 		}
 	}
-	if err := tt.ChooseMenuItem(edit); err != nil {
+	if err := chooseContextMenuItem(tt, edit); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -298,11 +298,12 @@ func TestAlertLineMenu(t *testing.T) {
 	a.publishUI()
 	tt.Frame()
 	tt.RightClickAt(testPoint(a.bounds.X+200, y+40))
-	if m := tt.Menu(); slices.Contains(m, edit) || slices.Contains(m, del) {
+	if m := contextMenuLabels(tt); slices.Contains(m, edit) || slices.Contains(m, del) {
 		t.Fatalf("off the line: %q", m)
 	}
+	closeContextMenu(tt)
 	tt.RightClickAt(testPoint(a.bounds.X+200, y))
-	if err := tt.ChooseMenuItem(del); err != nil {
+	if err := chooseContextMenuItem(tt, del); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.set.Alerts) != 0 {

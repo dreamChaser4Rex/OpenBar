@@ -204,8 +204,8 @@ func TestPaneVisualOrder(t *testing.T) {
 	if a.sel != 1 {
 		t.Fatalf("a right-click on the line selected %d", a.sel)
 	}
-	if err := tt.ChooseMenuItem("视觉顺序", "上移一层"); err != nil {
-		t.Fatalf("%v in %v", err, tt.Menu())
+	if err := chooseContextMenuItem(tt, "视觉顺序", "上移一层"); err != nil {
+		t.Fatalf("%v in %v", err, contextMenuLabels(tt))
 	}
 	if got := stackOf(drawings(a)); !slices.Equal(got, []int64{candlesID, 3, 2, 1}) {
 		t.Fatalf("a step up made it %v", got)

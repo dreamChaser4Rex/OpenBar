@@ -61,6 +61,16 @@ func TestLoadSettingsKeepsNewDefaults(t *testing.T) {
 	}
 }
 
+func TestLegacyChartTypeMigratesToEachChart(t *testing.T) {
+	s := parseSettings([]byte(`{"Chart":{"Type":"line"},"Charts":[{"Symbol":"BTCUSDT","Interval":"1h"},{"Symbol":"ETHUSDT","Interval":"4h","ChartTypeSet":true}]}`))
+	if first := s.Tabs[0].Charts[0]; !first.ChartTypeSet || first.ChartType != "line" {
+		t.Fatalf("legacy chart type: %+v", first)
+	}
+	if second := s.Tabs[0].Charts[1]; !second.ChartTypeSet || second.ChartType != "" {
+		t.Fatalf("explicit candles type was lost: %+v", second)
+	}
+}
+
 func openSettings(t *testing.T, tt *ui.Tester, page string) {
 	t.Helper()
 	click(t, tt, "图表设置")
@@ -105,6 +115,31 @@ func TestSettingsCancelAndConfirm(t *testing.T) {
 	click(t, tt, "确认")
 	if a.set.Chart.Scale != "log" || a.scale.manual || a.dialog {
 		t.Fatalf("after 确认: scale %q, prices by hand %v, open %v", a.set.Chart.Scale, a.scale.manual, a.dialog)
+	}
+}
+
+func TestSettingsCancelRestoresActiveChartType(t *testing.T) {
+	a := testApp()
+	newTester(a, false)
+	a.setChartType("heikin")
+
+	a.openSettings()
+	a.setChartType("renko")
+	savedDuringEdit := a.current()
+	tab := savedDuringEdit.Tabs[savedDuringEdit.Tab]
+	if got := tab.Charts[tab.Active].ChartType; got != "heikin" {
+		t.Fatalf("settings snapshot included unconfirmed type %q", got)
+	}
+	a.closeSettings(false)
+	if a.chartType() != "heikin" {
+		t.Fatalf("cancel restored type %q, want heikin", a.chartType())
+	}
+
+	a.openSettings()
+	a.setChartType("tpo")
+	a.closeSettings(true)
+	if a.chartType() != "tpo" {
+		t.Fatalf("confirm kept type %q, want tpo", a.chartType())
 	}
 }
 
@@ -224,7 +259,7 @@ func TestChartMenu(t *testing.T) {
 		t.Helper()
 		tt.RightClickAt(testPoint(400, 300))
 		tt.Frame()
-		if err := tt.ChooseMenuItem(item); err != nil {
+		if err := chooseContextMenuItem(tt, item); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -246,7 +281,7 @@ func TestChartMenu(t *testing.T) {
 		tt.Frame()
 		tt.MoveTo(testPoint(50, 50))
 		tt.Frame()
-		if err := tt.ChooseMenuItem(item); err != nil {
+		if err := chooseContextMenuItem(tt, item); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -263,7 +298,10 @@ func TestChartMenu(t *testing.T) {
 	a.copyText = func(s string) { copied = s }
 	tt.RightClickAt(testPoint(400, 300))
 	tt.Frame()
-	first := tt.Menu()[0]
+	first, ok := contextMenuItemWithPrefix(tt, "复制价格 ")
+	if !ok {
+		t.Fatal("chart menu has no copied-price item")
+	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	chooseAway(first)
@@ -273,7 +311,7 @@ func TestChartMenu(t *testing.T) {
 	var alert string
 	tt.RightClickAt(testPoint(400, 300))
 	tt.Frame()
-	for _, s := range tt.Menu() {
+	for _, s := range contextMenuLabels(tt) {
 		if strings.HasSuffix(s, "添加警报…") {
 			alert = s
 		}
@@ -287,8 +325,10 @@ func TestChartMenu(t *testing.T) {
 	// Off the candles, on the price axis, there is no price to alert at.
 	tt.RightClickAt(testPoint(900, 300))
 	tt.Frame()
-	if m := tt.Menu(); len(m) > 1 && strings.HasSuffix(m[1], "添加警报…") {
-		t.Fatalf("price axis menu %v", m)
+	for _, item := range contextMenuLabels(tt) {
+		if strings.HasSuffix(item, "添加警报…") {
+			t.Fatalf("price axis menu contains alert item %q", item)
+		}
 	}
 }
 

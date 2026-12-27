@@ -174,6 +174,12 @@ func countPlotUpDown(img *image.RGBA, a *application, k palette) (upPx, downPx i
 	return upPx, downPx
 }
 
+func savedActiveChartType(file string) string {
+	s := loadSettings(file)
+	tab := s.Tabs[s.Tab]
+	return tab.Charts[tab.Active].ChartType
+}
+
 func TestNewChartTypesUI(t *testing.T) {
 	a := savedApp(t)
 	a.set.Chart.Volume = false // isolate series rendering from volume bars
@@ -191,8 +197,8 @@ func TestNewChartTypesUI(t *testing.T) {
 	}
 	shot(t, tt, "charttypes-menu-dark")
 	click(t, tt, "平均K线")
-	if a.set.Chart.Type != "heikin" || loadSettings(a.file).Chart.Type != "heikin" {
-		t.Fatalf("heikin: type %q, saved %q", a.set.Chart.Type, loadSettings(a.file).Chart.Type)
+	if a.chartType() != "heikin" || savedActiveChartType(a.file) != "heikin" {
+		t.Fatalf("heikin: type %q, saved %q", a.chartType(), savedActiveChartType(a.file))
 	}
 	upPx, downPx := countPlotUpDown(tt.Image(), a, k)
 	if upPx < 50 || downPx < 50 {
@@ -216,8 +222,8 @@ func TestNewChartTypesUI(t *testing.T) {
 	// 2. Switch to Renko via top-bar Chart Type dropdown.
 	click(t, tt, "图表类型")
 	click(t, tt, "砖形图")
-	if a.set.Chart.Type != "renko" || loadSettings(a.file).Chart.Type != "renko" {
-		t.Fatalf("renko: type %q, saved %q", a.set.Chart.Type, loadSettings(a.file).Chart.Type)
+	if a.chartType() != "renko" || savedActiveChartType(a.file) != "renko" {
+		t.Fatalf("renko: type %q, saved %q", a.chartType(), savedActiveChartType(a.file))
 	}
 	upPx, downPx = countPlotUpDown(tt.Image(), a, k)
 	if upPx < 50 || downPx < 50 {
@@ -245,9 +251,10 @@ func TestNewChartTypesUI(t *testing.T) {
 	// 3. Switch to Baseline via top-bar Chart Type dropdown.
 	click(t, tt, "图表类型")
 	click(t, tt, "基线")
-	if a.set.Chart.Type != "baseline" || loadSettings(a.file).Chart.Type != "baseline" {
-		t.Fatalf("baseline: type %q, saved %q", a.set.Chart.Type, loadSettings(a.file).Chart.Type)
+	if a.chartType() != "baseline" || savedActiveChartType(a.file) != "baseline" {
+		t.Fatalf("baseline: type %q, saved %q", a.chartType(), savedActiveChartType(a.file))
 	}
+
 	upPx, downPx = countPlotUpDown(tt.Image(), a, k)
 	if upPx < 50 || downPx < 50 {
 		t.Fatalf("baseline rendered too few up/down pixels: up=%d down=%d", upPx, downPx)
@@ -265,7 +272,7 @@ func TestNewChartTypesUI(t *testing.T) {
 	}
 
 	// 5. Settings › Symbol selects Renko and shows Box size input, persisted on 确认.
-	a.set.Chart.Type = "baseline"
+	a.setChartType("baseline")
 	tt.Frame()
 	openSettings(t, tt, "K线")
 	click(t, tt, "基线")
@@ -276,9 +283,9 @@ func TestNewChartTypesUI(t *testing.T) {
 	a.set.Chart.RenkoBox = 250
 	tt.Frame()
 	click(t, tt, "确认")
-	saved := loadSettings(a.file).Chart
-	if saved.Type != "renko" || saved.RenkoBox != 250 {
-		t.Fatalf("settings persistence: got type=%q renkoBox=%v", saved.Type, saved.RenkoBox)
+	saved := loadSettings(a.file)
+	if savedActiveChartType(a.file) != "renko" || saved.Chart.RenkoBox != 250 {
+		t.Fatalf("settings persistence: got type=%q renkoBox=%v", savedActiveChartType(a.file), saved.Chart.RenkoBox)
 	}
 
 	// 6. Indicators (overlay, sub-pane, VPVR) and drawings render cleanly across all 3 new types
@@ -299,7 +306,8 @@ func TestNewChartTypesUI(t *testing.T) {
 		{"renko", 1e7}, // forces 1 fallback brick
 		{"baseline", 0},
 	} {
-		a.set.Chart.Type, a.set.Chart.RenkoBox = tc.typ, tc.box
+		a.setChartType(tc.typ)
+		a.set.Chart.RenkoBox = tc.box
 		tt.MoveTo(testPoint(chartLeft(a)+350, chartTop(a)+220))
 		tt.Frame()
 		tt.Frame()
@@ -309,7 +317,8 @@ func TestNewChartTypesUI(t *testing.T) {
 	lang.Set("en")
 	a.publishUI()
 	t.Cleanup(func() { lang.Set("") })
-	a.set.Chart.Type, a.set.Chart.RenkoBox = "renko", 0
+	a.setChartType("renko")
+	a.set.Chart.RenkoBox = 0
 	tt.Frame()
 	tt.Frame()
 	checkEnglish := func(where string) {

@@ -194,9 +194,10 @@ func (a *application) indEnvFor(sym string, ms int64, closed bool) (pine.Env, st
 	fg := onColor(bg)
 	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: ms, Period: tvPeriod(ms), Loc: time.UTC,
 		ChartBG: pine.Pack(bg.R, bg.G, bg.B, bg.A), ChartFG: pine.Pack(fg.R, fg.G, fg.B, fg.A),
-		DayOf: midnights(time.UTC), LastClosed: closed, Security: a.securityBars}
+		DayOf: midnights(time.UTC), TradingDay: midnights(time.UTC), LastClosed: closed, Security: a.securityBars}
 	if in, ok := market.InstrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
+		env.TradingDay = in.TradingDay
 		switch {
 		case in.Loc != nil:
 			env.Loc = in.Loc

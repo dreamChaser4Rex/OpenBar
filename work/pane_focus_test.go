@@ -224,11 +224,10 @@ func TestPaneFocusResetShortcutAndRebind(t *testing.T) {
 	tt.Frame()
 	check()
 	tt.RightClickAt(testPoint(a.bounds.X+450, a.bounds.Y+180))
-	resetItem := tt.SystemMenu().Items[0]
-	if resetItem.Label != "重置图表" || resetItem.Accelerator != commands[cmdResetChart].def.Accelerator() {
-		t.Fatalf("default reset menu shortcut: %+v", resetItem)
+	if !tt.HasText("重置图表") || !tt.HasText(commands[cmdResetChart].def.Accelerator()) {
+		t.Fatal("default reset menu item or shortcut is missing")
 	}
-	tt.CloseMenu()
+	closeContextMenu(tt)
 	openKeysPage(t, tt)
 	record(t, tt, a, cmdResetChart, altJ)
 	click(t, tt, lang.T("确认"))
@@ -241,14 +240,13 @@ func TestPaneFocusResetShortcutAndRebind(t *testing.T) {
 	tt.Frame()
 	check()
 	tt.RightClickAt(testPoint(a.bounds.X+450, a.bounds.Y+180))
-	if !slices.Contains(tt.Menu(), "重置图表") {
+	if !tt.HasText("重置图表") {
 		t.Fatal("reset menu item is missing")
 	}
-	resetItem = tt.SystemMenu().Items[0]
-	if resetItem.Accelerator != altJ.Accelerator() {
-		t.Fatalf("rebound reset menu shortcut: %+v", resetItem)
+	if !tt.HasText(altJ.Accelerator()) {
+		t.Fatal("rebound reset menu shortcut is missing")
 	}
-	if err := tt.ChooseMenuItem("重置图表"); err != nil {
+	if err := chooseContextMenuItem(tt, "重置图表"); err != nil {
 		t.Fatal(err)
 	}
 	doubleClickPane(tt, a.cell, 450, 180)

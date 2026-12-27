@@ -548,7 +548,7 @@ func (a *application) replayButton(t *ui.Theme, k palette) {
 		tip = "退出回放"
 	}
 	pad := float32(10)
-	if a.bar.fold >= foldWords {
+	if a.bar.fold >= foldCompact {
 		pad = 7
 	}
 	b := ui.Row().Key("replay").Style(mygostyle.Height(28), mygostyle.Padding(0, pad), mygostyle.Gap(6), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
@@ -568,9 +568,6 @@ func (a *application) replayButton(t *ui.Theme, k palette) {
 	}
 	b.Children(func() {
 		ui.Icon(replayIcon).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.TextColor(ink))
-		if a.bar.fold < foldWords {
-			fixedText(ui.Span{Text: lang.T("回放"), Style: mygostyle.Of(mygostyle.FontSize(13.5), mygostyle.FontWeight(500), mygostyle.TextColor(ink))})
-		}
 	})
 	b.OnClick(func() {
 		if none {

@@ -360,7 +360,7 @@ func regenWinRes(ver string) error {
 		defer wg.Done()
 		errs[0] = runWinRes("work", []string{
 			"simply", "--arch", "amd64", "--icon", "assets/icon.png", "--manifest", "gui",
-			"--product-name", "OpenBar", "--file-description", "OpenBar K 线图",
+			"--product-name", "OpenBar", "--file-description", "OpenBar Candlestick Chart",
 			"--product-version", ver, "--file-version", ver, "--original-filename", "OpenBar.exe",
 		})
 	}()

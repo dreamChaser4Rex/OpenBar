@@ -328,7 +328,7 @@ func (p *parser) stmt(level int) (stmt, error) {
 	t := p.peek()
 	if t.kind == tkIdent {
 		if msg, ok := unsupportedWords[t.text]; ok {
-			return nil, errAt(t, "%s", msg)
+			return nil, errAt(t, msg)
 		}
 		switch t.text {
 		case "if", "switch":

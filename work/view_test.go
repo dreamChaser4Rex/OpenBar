@@ -119,6 +119,46 @@ func newTester(a *application, dark bool) *ui.Tester {
 	return tt
 }
 
+func contextMenuLabels(tt *ui.Tester) []string {
+	if tt.SystemMenu() != nil {
+		return tt.Menu()
+	}
+	return tt.Texts()
+}
+
+func contextMenuItemWithPrefix(tt *ui.Tester, prefix string) (string, bool) {
+	for _, label := range contextMenuLabels(tt) {
+		if strings.HasPrefix(label, prefix) {
+			return label, true
+		}
+	}
+	return "", false
+}
+
+func chooseContextMenuItem(tt *ui.Tester, path ...string) error {
+	if len(path) == 0 {
+		return errors.New("context menu path is empty")
+	}
+	if tt.SystemMenu() != nil {
+		return tt.ChooseMenuItem(path...)
+	}
+	for _, parent := range path[:len(path)-1] {
+		if err := tt.Hover(parent); err != nil {
+			return err
+		}
+	}
+	return tt.Click(path[len(path)-1])
+}
+
+func closeContextMenu(tt *ui.Tester) {
+	if tt.SystemMenu() != nil {
+		tt.CloseMenu()
+		return
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+}
+
 // pickInterval shows the bar size labeled label, from the top bar's menu.
 func pickInterval(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
@@ -366,11 +406,25 @@ func TestShots(t *testing.T) {
 
 // The chart's menu keeps to the chart; the tools live in the top bar's
 // 工具 and keep their shortcuts.
+func TestChartRightClickMenuUsesAppTheme(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := testApp()
+		tt := newTester(a, dark)
+		tt.RightClickAt(testPoint(chartLeft(a)+300, 300))
+		if tt.SystemMenu() != nil || !tt.HasText("重置图表") {
+			t.Fatalf("dark=%v: right-click menu was not drawn with the app theme: %v", dark, tt.Texts())
+		}
+		if err := tt.Click("重置图表"); err != nil {
+			t.Fatalf("dark=%v: choose reset from themed menu: %v", dark, err)
+		}
+	}
+}
+
 func TestChartMenuLeavesToolsToTheTopBar(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, true)
 	tt.RightClickAt(testPoint(chartLeft(a)+300, 300))
-	menu := tt.Menu()
+	menu := contextMenuLabels(tt)
 	for _, gone := range []string{"盘口深度", "技术扫描器…", "策略回测报告…", "交易笔记…"} {
 		if slices.Contains(menu, gone) {
 			t.Errorf("chart menu still has %q: %v", gone, menu)
@@ -381,7 +435,7 @@ func TestChartMenuLeavesToolsToTheTopBar(t *testing.T) {
 			t.Errorf("chart menu lost %q: %v", kept, menu)
 		}
 	}
-	tt.CloseMenu()
+	closeContextMenu(tt)
 
 	click(t, tt, "工具")
 	for _, want := range []string{"盘口深度", "技术扫描器", "策略回测", "交易笔记", a.keyOf(cmdOrderBook).String(), a.keyOf(cmdScreener).String(), a.keyOf(cmdStrategy).String(), a.keyOf(cmdNotes).String()} {

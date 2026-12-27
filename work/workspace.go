@@ -38,6 +38,8 @@ func cloneChart(cs chartSettings) chartSettings {
 		cs.Indicators[j] = cloneIndicator(cs.Indicators[j])
 	}
 	cs.Compares = slices.Clone(cs.Compares)
+	cs.TPOProfileModes = maps.Clone(cs.TPOProfileModes)
+	cs.TPOProfileMerges = maps.Clone(cs.TPOProfileMerges)
 	return cs
 }
 

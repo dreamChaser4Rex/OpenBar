@@ -15,7 +15,7 @@ func (c *cell) resetPineHistory() {
 // recoverPineHistory first uses covered local history, then requests older bars
 // from the feed when the cache cannot supply them.
 func (a *application) recoverPineHistory() {
-	if a.replay.active || a.set.Chart.Type == "renko" || a.loading || a.older || len(a.bars) == 0 || a.ctx.Err() != nil || a.pineHistoryStopped {
+	if a.replay.active || a.chartType() == "renko" || a.loading || a.older || len(a.bars) == 0 || a.ctx.Err() != nil || a.pineHistoryStopped {
 		return
 	}
 	before := a.bars[0].T
@@ -46,7 +46,7 @@ func (a *application) recoverPineHistory() {
 				if network {
 					a.pineHistoryPages++
 				}
-				if ctx.Err() != nil || a.replay.active || a.set.Chart.Type == "renko" || len(a.bars) == 0 || a.bars[0].T != before {
+				if ctx.Err() != nil || a.replay.active || a.chartType() == "renko" || len(a.bars) == 0 || a.bars[0].T != before {
 					a.restoreReplay() // it may have waited for the page
 					return
 				}

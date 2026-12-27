@@ -1063,7 +1063,9 @@ plot(close * 1.1, "Near")
 		t.Fatalf("the axis does not take in Far: top %.3f of the highest", r)
 	}
 	tt.RightClickAt(testPoint(chartLeft(a)+320, chartTop(a)+260))
-	choose(t, tt, lang.T("仅缩放 K 线"))
+	if err := chooseContextMenuItem(tt, lang.T("仅缩放 K 线")); err != nil {
+		t.Fatal(err)
+	}
 	if !a.set.Chart.PriceOnly {
 		t.Fatal("the menu did not set 仅缩放 K 线")
 	}

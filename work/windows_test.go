@@ -71,8 +71,8 @@ func TestChartInItsOwnWindow(t *testing.T) {
 	tt.PressButton(testPoint(chartLeft(a)+300, 300), 1, 1)
 	tt.ReleaseButton(testPoint(chartLeft(a)+300, 300), 1)
 	tt.Frame()
-	if err := tt.ChooseMenuItem("在新窗口打开这个图表"); err != nil {
-		t.Fatal(err, tt.Menu())
+	if err := chooseContextMenuItem(tt, "在新窗口打开这个图表"); err != nil {
+		t.Fatal(err, contextMenuLabels(tt))
 	}
 	w := opened["chart-1"]
 	if w == nil || len(a.windows) != 2 {

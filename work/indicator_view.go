@@ -100,7 +100,7 @@ func (a *application) deleteIndicator(id int64) {
 // indicatorsButton opens the list of indicators to add.
 func (a *application) indicatorsButton(t *ui.Theme, k palette) {
 	pad := float32(10)
-	if a.bar.fold >= foldWords {
+	if a.bar.fold >= foldCompact {
 		pad = 7
 	}
 	b := ui.Row().Key("indicators").Style(mygostyle.Height(28), mygostyle.Padding(0, pad), mygostyle.Margin(0, 4, 0, 6), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("指标")).Tooltip(lang.T("添加指标"))
@@ -112,9 +112,6 @@ func (a *application) indicatorsButton(t *ui.Theme, k palette) {
 	}
 	b.Children(func() {
 		ui.Icon(fxIcon).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.TextColor(t.Text))
-		if a.bar.fold < foldWords {
-			fixedText(ui.Span{Text: lang.T("指标"), Style: mygostyle.Of(mygostyle.FontSize(13.5), mygostyle.FontWeight(500), mygostyle.TextColor(t.Text))})
-		}
 	})
 	b.OnClick(func() {
 		a.indList, a.indFocus, a.indQuery = true, true, ""
@@ -1286,7 +1283,7 @@ func (a *application) indicatorInputsPage(t *ui.Theme, kind *indKind, ind *indic
 			section(t, cmp.Or(g, "参数"))
 			group = g
 		}
-		a.paramRow(kind, ind, id, line)
+		a.paramRow(t, kind, ind, id, line)
 	}
 	if kind.source || kind.offset {
 		section(t, "数据")
@@ -1361,12 +1358,12 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 				up, down = "零轴上方", "零轴下方"
 			}
 			styleRow(func() {
-				a.well(key+"-up", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(up))).Tooltip(lang.T(up))
-				a.well(key+"-down", func() (mygostyle.Color, hexColor) { return ind.downColor(kind, j), ind.Downs[j] }, func(h hexColor) { ind.Downs[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(down))).Tooltip(lang.T(down))
+				a.well(t, key+"-up", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(up))).Tooltip(lang.T(up))
+				a.well(t, key+"-down", func() (mygostyle.Color, hexColor) { return ind.downColor(kind, j), ind.Downs[j] }, func(h hexColor) { ind.Downs[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(down))).Tooltip(lang.T(down))
 			})
 		default:
 			styleRow(func() {
-				a.well(key+"-color", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
+				a.well(t, key+"-color", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
 				width()
 				lineStyle()
 			})
@@ -1402,7 +1399,7 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 					}).Style(mygostyle.Width(130), mygostyle.MinWidth(130)).Label(lang.F("%s位置", title))
 				}
 				ui.Box().Style(mygostyle.Grow(1))
-				a.well(key+"-color", func() (mygostyle.Color, hexColor) {
+				a.well(t, key+"-color", func() (mygostyle.Color, hexColor) {
 					var h hexColor
 					if j < len(ind.ShapeColors) {
 						h = ind.ShapeColors[j]
@@ -1458,14 +1455,14 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 						a.cell.repaintData()
 					}).Key("ind-"+id+"-obj-"+strings.ReplaceAll(itemKey, ":", "-")).Style(mygostyle.Width(260), mygostyle.NoShrink(true)).Label(lang.F("显示 %s", name))
 					ui.Box().Style(mygostyle.Grow(1))
-					a.well("ind-"+id+"-obj-"+strings.ReplaceAll(itemKey, ":", "-")+"-color", func() (mygostyle.Color, hexColor) {
+					a.well(t, "ind-"+id+"-obj-"+strings.ReplaceAll(itemKey, ":", "-")+"-color", func() (mygostyle.Color, hexColor) {
 						return a.drawObjectColor(ind, itemKey, t.TextMuted)
 					}, func(h hexColor) {
 						ind.setDrawColor(itemKey, h)
 						a.cell.repaintData()
 					}).Label(lang.F("%s颜色", name)).Tooltip(lang.T("颜色"))
 					if itemKey == "polylines" && a.scriptHasPolylineFill(ind) {
-						a.well("ind-"+id+"-obj-polylines-fill-color", func() (mygostyle.Color, hexColor) {
+						a.well(t, "ind-"+id+"-obj-polylines-fill-color", func() (mygostyle.Color, hexColor) {
 							return a.drawObjectColor(ind, "polylines-fill", t.TextMuted)
 						}, func(h hexColor) {
 							ind.setDrawColor("polylines-fill", h)
@@ -1794,11 +1791,11 @@ func paramLines(params []paramDef) [][]int {
 
 // paramRow is a line of the settings' inputs: the first one's name, then
 // the controls, each but the first after its own name.
-func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []int) {
+func (a *application) paramRow(t *ui.Theme, kind *indKind, ind *indicator, id string, line []int) {
 	first := kind.params[line[0]]
 	if len(line) == 1 && first.kind == paramBool {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
-			a.paramControl(kind, ind, id, line[0], true)
+			a.paramControl(t, kind, ind, id, line[0], true)
 			paramTip(first)
 		})
 		return
@@ -1809,7 +1806,7 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 	}
 	if len(line) == 1 {
 		row(name, func() {
-			a.paramControl(kind, ind, id, line[0], true)
+			a.paramControl(t, kind, ind, id, line[0], true)
 			paramTip(first)
 		})
 		return
@@ -1825,7 +1822,7 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 					if pd := kind.params[j]; n > 0 && pd.name != "" && pd.kind != paramBool {
 						ui.Text(lang.T(pd.name)).Style(mygostyle.FontSize(13), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 					}
-					a.paramControl(kind, ind, id, j, false)
+					a.paramControl(t, kind, ind, id, j, false)
 					paramTip(kind.params[j])
 				})
 			}
@@ -1846,7 +1843,7 @@ func paramTip(pd paramDef) {
 }
 
 // paramControl is input j's control, full width when alone on its line.
-func (a *application) paramControl(kind *indKind, ind *indicator, id string, j int, alone bool) {
+func (a *application) paramControl(t *ui.Theme, kind *indKind, ind *indicator, id string, j int, alone bool) {
 	pd := kind.params[j]
 	key := "ind-param-" + id + "-" + strconv.Itoa(j)
 	name := lang.T(pd.name)
@@ -1873,7 +1870,7 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 			ind.Params[j], _ = strconv.ParseFloat(v, 64)
 		}).Style(mygostyle.Width(narrow), mygostyle.MinWidth(narrow)).Label(label)
 	case paramColor:
-		a.well(key, func() (mygostyle.Color, hexColor) { col, _ := toColor(ind.Params[j]); return col, hexColor(col) }, func(h hexColor) {
+		a.well(t, key, func() (mygostyle.Color, hexColor) { col, _ := toColor(ind.Params[j]); return col, hexColor(col) }, func(h hexColor) {
 			ind.Params[j] = pine.Pack(h.R, h.G, h.B, h.A)
 		}).Label(label)
 	default:

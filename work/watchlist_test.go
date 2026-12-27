@@ -473,10 +473,10 @@ func TestWatchColumnsPickedAndDragged(t *testing.T) {
 	if err := tt.RightClick("按最新价排序"); err != nil {
 		t.Fatal(err)
 	}
-	if menu := tt.Menu(); !slices.Contains(menu, "成交额") || !slices.Contains(menu, "恢复默认的列和列宽") {
+	if menu := contextMenuLabels(tt); !slices.Contains(menu, "成交额") || !slices.Contains(menu, "恢复默认的列和列宽") {
 		t.Fatalf("a right click on the header gave %v", menu)
 	}
-	tt.CloseMenu()
+	closeContextMenu(tt)
 
 	grip := findBounds(t, tt, "拖动调整「最新价」列宽")
 	x, y := grip.X+grip.W/2, grip.Y+grip.H/2

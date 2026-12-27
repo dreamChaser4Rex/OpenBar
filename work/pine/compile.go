@@ -123,19 +123,20 @@ func (s *scope) find(name string) *variable {
 }
 
 type compiler struct {
-	s       *Script
-	funcs   map[string]*funcS
-	methods map[string][]*funcS // by name, of each type they are of
-	types   map[string]*udt
-	enums   map[string]*enumT
-	held    []*variable // the vars of numbers: what they hold lives on to the next bar
-	global  *scope
-	depth   int  // functions being inlined
-	local   int  // blocks of if, for, switch and functions the code is in
-	loops   int  // loops the code is in
-	lazy    bool // and and or skip their right side when the left decides, as in version 6
-	hint    string
-	version int
+	s               *Script
+	funcs           map[string]*funcS
+	methods         map[string][]*funcS // by name, of each type they are of
+	types           map[string]*udt
+	enums           map[string]*enumT
+	timezoneAliases map[string]bool
+	held            []*variable // the vars of numbers: what they hold lives on to the next bar
+	global          *scope
+	depth           int  // functions being inlined
+	local           int  // blocks of if, for, switch and functions the code is in
+	loops           int  // loops the code is in
+	lazy            bool // and and or skip their right side when the left decides, as in version 6
+	hint            string
+	version         int
 	// assigned are the names the script assigns with := and the like.
 	assigned map[string]bool
 	// outer is the scope around request.security, for its expression's
@@ -173,7 +174,11 @@ func CompileLazy(src string) (*Script, error) {
 
 // Compile reads a script.
 func Compile(src string) (*Script, error) {
-	body, err := parse(src)
+	prepared, imports, err := prepareImports(src)
+	if err != nil {
+		return nil, err
+	}
+	body, err := parse(prepared)
 	if err != nil {
 		return nil, err
 	}
@@ -185,6 +190,26 @@ func Compile(src string) (*Script, error) {
 		global: &scope{vars: map[string]*variable{}}, lazy: s.Version >= 6, version: s.Version}
 	for name, f := range preludeFuncs() {
 		c.funcs[name] = f
+	}
+	for _, imp := range imports {
+		if !imp.used {
+			c.warn(imp.t, "OpenBar ignores unused external library import %s", imp.path)
+			continue
+		}
+		switch imp.path {
+		case "n00btraders/Timezone/1":
+			if c.types[imp.alias] != nil || c.enums[imp.alias] != nil {
+				return nil, errAt(imp.t, "库别名 %s 与已有类型冲突", imp.alias)
+			}
+			c.enums[imp.alias] = &enumT{name: imp.alias, fields: []string{"TimezoneID.EXCHANGE"}, titles: []string{"Exchange"}}
+			if c.timezoneAliases == nil {
+				c.timezoneAliases = map[string]bool{}
+			}
+			c.timezoneAliases[imp.alias] = true
+			c.warn(imp.t, "OpenBar 只提供 %s 的 Exchange 时区；该库的其他功能不可用", imp.path)
+		default:
+			return nil, errAt(imp.t, "OpenBar 无法加载外部库 %s", imp.path)
+		}
 	}
 	for _, st := range body { // functions and types can be used before they are defined
 		switch st := st.(type) {
@@ -987,6 +1012,10 @@ func branches(t token, conds []cx, blocks [][]func(*Machine), vals []cx, els []f
 		}
 	}
 	vals, ev = all[:len(vals)], all[len(vals)]
+	simple := true
+	for _, v := range append(append([]cx(nil), conds...), all...) {
+		simple = simple && v.simple
+	}
 	pick := func(m *Machine) int {
 		for i := range conds {
 			if test(m, i) {
@@ -1005,7 +1034,7 @@ func branches(t token, conds []cx, blocks [][]func(*Machine), vals []cx, els []f
 	}
 	switch k {
 	case kStr:
-		return cx{k: kStr, s: func(m *Machine) string { return at(pick(m)).s(m) }}, nil
+		return cx{k: kStr, simple: simple, s: func(m *Machine) string { return at(pick(m)).s(m) }}, nil
 	case kTuple:
 		n := 0
 		var refs []ref
@@ -1020,7 +1049,7 @@ func branches(t token, conds []cx, blocks [][]func(*Machine), vals []cx, els []f
 				}
 			}
 		}
-		return cx{k: kTuple, n: n, refs: refs, tu: func(m *Machine) []float64 {
+		return cx{k: kTuple, n: n, refs: refs, simple: simple, tu: func(m *Machine) []float64 {
 			v := at(pick(m))
 			if v.k != kTuple {
 				out := make([]float64, n)
@@ -1042,6 +1071,7 @@ func branches(t token, conds []cx, blocks [][]func(*Machine), vals []cx, els []f
 	for _, v := range all {
 		out.ref = out.ref.or(v.ref)
 	}
+	out.simple = simple
 	return out, nil
 }
 
@@ -1308,6 +1338,21 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		}
 		return c.method(recv, x.fn, x, sc)
 	}
+	if alias, fn, ok := strings.Cut(x.fn, "."); ok && c.timezoneAliases[alias] && fn == "tostring" {
+		a, err := c.args(x, []string{"timezone"}, sc)
+		if err != nil {
+			return cx{}, err
+		}
+		if a[0].k != kFloat || a[0].obj != alias {
+			return cx{}, errAt(x.t, "%s.tostring 要求时区枚举", alias)
+		}
+		return cx{k: kStr, s: func(m *Machine) string {
+			if m.env.Loc == nil {
+				return "UTC"
+			}
+			return m.env.Loc.String()
+		}}, nil
+	}
 	if f, ok := c.funcs[x.fn]; ok {
 		return c.inline(f, x, sc, nil)
 	}
@@ -1369,6 +1414,10 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 			return c.compileFill(x, sc)
 		}
 	case "request":
+		switch x.fn {
+		case "request.earnings", "request.dividends", "request.splits":
+			return c.requestEvent(x, sc)
+		}
 		return cx{}, errAt(x.t, "OpenBar 还不支持 %s", x.fn)
 	case "array":
 		return c.arrayCall(name, nil, x, sc)
@@ -1402,7 +1451,7 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		return cx{}, err
 	}
 	for i, p := range b.params { // plotshape(style = shape.circle): the shape's number
-		if enumParams[p] {
+		if enumParams[p] && !(x.fn == "plot" && p == "linestyle") {
 			args[i] = enumNum(args[i])
 		}
 	}
@@ -1593,12 +1642,12 @@ func (c *compiler) inline(f *funcS, x *callX, sc *scope, recv *cx) (cx, error) {
 	}
 	switch v.k {
 	case kStr:
-		return cx{k: kStr, s: func(m *Machine) string { setup(m); return v.s(m) }}, nil
+		return cx{k: kStr, simple: v.simple, s: func(m *Machine) string { setup(m); return v.s(m) }}, nil
 	case kTuple:
 		return cx{k: kTuple, n: v.n, refs: v.refs, tu: func(m *Machine) []float64 { setup(m); return v.tu(m) }}, nil
 	case kFloat:
 		out := numX(func(m *Machine) float64 { setup(m); return v.f(m) })
-		out.ref = v.ref
+		out.ref, out.simple = v.ref, v.simple
 		return out, nil
 	}
 	return cx{k: kVoid, f: func(m *Machine) float64 { setup(m); return math.NaN() }}, nil

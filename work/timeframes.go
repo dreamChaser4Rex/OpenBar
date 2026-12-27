@@ -107,6 +107,84 @@ type ivNew struct {
 	err  string
 }
 
+type ivHistoryInput struct {
+	days string
+	err  string
+	open bool
+}
+
+func (a *application) historyLookbackRow(t *ui.Theme, k palette) {
+	f := &a.ivHistory
+	ui.Column().Key("iv-history").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(4), mygostyle.Gap(6)).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
+			daysValue := ui.NewSignal(f.days)
+			input := ui.TextInput(daysValue).OnChange(func() {
+				f.days, f.err = daysValue.Peek(), ""
+			}).Placeholder(lang.T("如 30"))
+			input.Key("iv-history-days").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(28), mygostyle.FontSize(13), mygostyle.FontFeatures("tnum"), mygostyle.Background(k.field)).Label(lang.T("历史回看天数"))
+			apply := func() {
+				days, err := strconv.Atoi(strings.TrimSpace(f.days))
+				if err != nil || days < 1 || days > 3650 {
+					f.err = lang.T("请输入 1 到 3650 天")
+					a.publishUI()
+					return
+				}
+				f.days, f.err = strconv.Itoa(days), ""
+				f.open = false
+				a.applyHistoryLookback(days)
+				a.setPopup(&a.ivMenu, false)
+				a.publishUI()
+			}
+			ui.Button(lang.T("应用回看")).Key("iv-history-apply").Label(lang.T("应用回看")).OnClick(apply)
+			input.OnSubmit(apply)
+		})
+		msg := modelValue(a, func() string { return f.err })
+		ui.Show(func() bool { return msg.Get() != "" }, func() {
+			ui.Text(msg).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(k.down), mygostyle.Padding(0, 2))
+		})
+	})
+}
+
+func (a *application) historyInterval(days int) string {
+	span := float64(days) * float64(dayMs)
+	if iv, ok := intervalOf(a.interval); ok && a.hasBars(a.interval) {
+		count := span / float64(iv.ms)
+		if count >= 20 && count <= 500 {
+			return iv.key
+		}
+	}
+	choices := a.chartIntervals()
+	best := ""
+	for _, iv := range choices {
+		count := span / float64(iv.ms)
+		if count <= 500 {
+			if best == "" {
+				best = iv.key
+			}
+			if count >= 20 {
+				return iv.key
+			}
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if len(choices) > 0 {
+		return choices[len(choices)-1].key
+	}
+	return a.interval
+}
+
+func (a *application) applyHistoryLookback(days int) {
+	iv := a.historyInterval(days)
+	if iv != a.interval {
+		a.openSynced(a.symbol, iv)
+	}
+	a.pendingFit = ""
+	a.pendingLookbackDays = days
+	a.seekLookback()
+}
+
 // newIntervalRow, at the menu's foot, makes a bar size of a number and a
 // unit, 2 日 or 15 日, and shows it.
 func (a *application) newIntervalRow(t *ui.Theme, k palette) {
@@ -116,7 +194,17 @@ func (a *application) newIntervalRow(t *ui.Theme, k palette) {
 		labels[i] = lang.T(u.label)
 	}
 	ui.Column().Key("iv-new").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(8), mygostyle.Gap(6), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.Text(lang.T("添加自定义周期")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 2), mygostyle.SingleLine(true))
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Text(lang.T("添加自定义周期")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 2), mygostyle.SingleLine(true), mygostyle.Grow(1))
+			ui.Button(lang.T("自定义历史回看")).Key("iv-history-toggle").OnClick(func() {
+				f := &a.ivHistory
+				f.open = !f.open
+				a.publishUI()
+			})
+		})
+		ui.Show(modelValue(a, func() bool { return a.ivHistory.open }), func() {
+			a.historyLookbackRow(t, k)
+		})
 
 		unitValue := ui.NewSignal(f.unit)
 		ui.Segmented(unitValue, labels...).OnChange(func() { f.unit = unitValue.Peek() }).Key("iv-new-unit").Style(mygostyle.Width(mygostyle.Fill)).Label(lang.T("周期单位"))

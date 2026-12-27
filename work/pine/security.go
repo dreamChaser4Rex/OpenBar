@@ -70,6 +70,25 @@ type secRun struct {
 var secParams = []string{"symbol", "timeframe", "expression", "gaps", "lookahead", "ignore_invalid_symbol", "currency", "calc_bars_count"}
 var lowerTFParams = []string{"symbol", "timeframe", "expression", "ignore_invalid_symbol", "currency", "ignore_invalid_timeframe", "calc_bars_count"}
 
+func (c *compiler) requestEvent(x *callX, sc *scope) (cx, error) {
+	params := []string{"symbol", "field", "gaps", "lookahead", "ignore_invalid_symbol"}
+	a, err := c.args(x, params, sc)
+	if err != nil {
+		return cx{}, err
+	}
+	if !given(a[0]) || a[0].k != kStr {
+		return cx{}, errAt(x.t, "%s 的 symbol 要是文字", x.fn)
+	}
+	if !given(a[1]) || a[1].k != kFloat {
+		return cx{}, errAt(x.t, "%s 少了数值参数 field", x.fn)
+	}
+	c.warn(x.t, "OpenBar 还没有 %s 数据，选择这个事件锚点会运行失败", x.fn)
+	return numX(func(m *Machine) float64 {
+		m.runErr("OpenBar 还没有 %s 数据", x.fn)
+		return nan
+	}), nil
+}
+
 func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 	kind, params := secScalar, secParams
 	if x.fn == "request.security_lower_tf" {

@@ -51,8 +51,8 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 
 	look("chart")
 	tt.RightClickAt(testPoint(chartLeft(a)+300, 300))
-	chinese("chart menu", tt.Menu())
-	tt.CloseMenu()
+	chinese("chart menu", contextMenuLabels(tt))
+	closeContextMenu(tt)
 
 	click(t, tt, "Chart settings")
 	for _, pg := range settingsPages { // every page, a new one too

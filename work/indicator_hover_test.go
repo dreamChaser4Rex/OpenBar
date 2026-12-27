@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 )
@@ -186,10 +185,10 @@ func TestChartBesideShortLegendRow(t *testing.T) {
 	}
 	tt.RightClickAt(at)
 	tt.Frame()
-	if !slices.Contains(tt.Menu(), "重置图表") {
-		t.Errorf("right click beside the MA row opened %v, want the chart's menu", tt.Menu())
+	if !tt.HasText("重置图表") {
+		t.Errorf("right click beside the MA row opened %v, want the chart's menu", contextMenuLabels(tt))
 	}
-	tt.CloseMenu()
+	closeContextMenu(tt)
 }
 
 // A script with a long name keeps its buttons on the chart.

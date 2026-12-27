@@ -63,7 +63,7 @@ var shareIcon = svg("<circle cx='4' cy='8' r='2'/><circle cx='12' cy='3.5' r='2'
 // shareSnapshot is the active chart as a chartSnapshot.
 func (a *application) shareSnapshot() chartSnapshot {
 	sn := chartSnapshot{App: bundleApp, Kind: snapshotKind, Version: snapshotVersion,
-		Symbol: a.symbol, Interval: a.interval, Type: a.set.Chart.Type,
+		Symbol: a.symbol, Interval: a.interval, Type: a.chartType(),
 		Indicators: cloneChart(chartSettings{Indicators: a.indicators}).Indicators,
 		Drawings:   slices.Clone(a.set.Drawings[a.symbol]),
 		Notes:      slices.Clone(a.set.Notes[a.symbol]),
@@ -193,9 +193,8 @@ func (a *application) applySnapshot(sn chartSnapshot) (kept []string, err error)
 	a.indicators = fixIndicators(cloneChart(chartSettings{Indicators: sn.Indicators}).Indicators)
 	clear(a.series)
 	clear(a.paneViews)
-	if sn.Type != a.set.Chart.Type {
-		a.set.Chart.Type = sn.Type
-		a.set.Chart.fix()
+	if sn.Type != a.chartType() {
+		a.setChartType(sn.Type)
 	}
 	ds := slices.Clone(a.set.Drawings[sn.Symbol])
 	for _, d := range sn.Drawings {

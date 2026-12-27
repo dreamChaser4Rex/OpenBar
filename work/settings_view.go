@@ -60,6 +60,7 @@ func (a *application) resetStyle() {
 	theme := a.set.Chart.Theme
 	a.set.Chart = defaultStyle()
 	a.set.Chart.Theme = theme
+	a.setChartType("")
 }
 
 // choice is the field handle retained by the position model.
@@ -69,6 +70,8 @@ func (a *application) openSettings() {
 	a.refreshKlineCache()
 	defer a.publishUI()
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
+	a.beforeChartCell = a.cell
+	a.beforeChartType, a.beforeChartTypeSet = a.chartType(), a.cell != nil && a.cell.chartTypeSet
 	a.oandaBefore = a.set.Oanda
 	a.proxyBefore, a.proxyTest = a.set.Proxy, proxyTest{gen: a.proxyTest.gen + 1}
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
@@ -157,6 +160,10 @@ func (a *application) closeSettings(keep bool) {
 			applyTheme(a.before.Theme)
 		}
 		a.set.Chart = a.before
+		if a.beforeChartCell != nil {
+			a.beforeChartCell.chartType, a.beforeChartCell.chartTypeSet = a.beforeChartType, a.beforeChartTypeSet
+			a.beforeChartCell.dispCache = displayBarCache{}
+		}
 		a.set.Oanda = a.oandaBefore
 		a.set.Proxy = a.proxyBefore
 		a.set.TqUser, a.set.TqPass = a.beforeTq[0], a.beforeTq[1]
@@ -345,16 +352,15 @@ func (a *application) dropdown(key string, opts []option, cur string, set func(s
 }
 
 // well follows the effective color, including inherited defaults.
-func (a *application) well(key string, read func() (s.Color, hexColor), set func(hexColor)) ui.Element {
-	theme := ui.Current().Theme()
+func (a *application) well(theme *ui.Theme, key string, read func() (s.Color, hexColor), set func(hexColor)) ui.Element {
 	current, _ := read()
 	return a.drawingColorControl(theme, a.pal, key, current, set, false, read)
 }
 
 // upDown is a pair of color wells, for rising and for falling bars.
-func (a *application) upDown(key string, up, down *hexColor, defaults func() (s.Color, s.Color)) {
-	a.well(key+"涨", func() (s.Color, hexColor) { def, _ := defaults(); return up.or(def), *up }, func(h hexColor) { *up = h }).Label(lang.F("%s%s颜色", lang.T(key), lang.T("上涨"))).Tooltip(lang.T("上涨"))
-	a.well(key+"跌", func() (s.Color, hexColor) { _, def := defaults(); return down.or(def), *down }, func(h hexColor) { *down = h }).Label(lang.F("%s%s颜色", lang.T(key), lang.T("下跌"))).Tooltip(lang.T("下跌"))
+func (a *application) upDown(t *ui.Theme, key string, up, down *hexColor, defaults func() (s.Color, s.Color)) {
+	a.well(t, key+"涨", func() (s.Color, hexColor) { def, _ := defaults(); return up.or(def), *up }, func(h hexColor) { *up = h }).Label(lang.F("%s%s颜色", lang.T(key), lang.T("上涨"))).Tooltip(lang.T("上涨"))
+	a.well(t, key+"跌", func() (s.Color, hexColor) { _, def := defaults(); return down.or(def), *down }, func(h hexColor) { *down = h }).Label(lang.F("%s%s颜色", lang.T(key), lang.T("下跌"))).Tooltip(lang.T("下跌"))
 }
 
 // lookPage is what the window looks like and speaks, the things looked for
@@ -392,8 +398,8 @@ func (a *application) lookPage(t *ui.Theme, k palette) {
 func (a *application) candlesPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(t, "类型")
-	row("图表类型", func() { a.dropdown("图表类型", chartTypes, st.Type, func(v string) { st.Type = v }) })
-	ui.Show(modelValue(a, func() bool { return st.Type == "renko" }), func() {
+	row("图表类型", func() { a.dropdown("图表类型", chartTypes, a.chartType(), a.setChartType) })
+	ui.Show(modelValue(a, func() bool { return a.chartType() == "renko" }), func() {
 		step := 0.01
 		if len(a.bars) > 0 {
 			step = max(math.Pow(10, -float64(a.chartDecimals(a.bars[len(a.bars)-1].C))), 1e-8)
@@ -407,69 +413,74 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 			ui.Text(lang.T("最高价和最低价会含影线，指标、策略回测和正在跑的自动交易都跟着变")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
 		})
 	})
-	section(t, "颜色")
-	row("快速配色", func() {
-		def := paletteFor(t.Dark)
-		ui.Button(lang.T("绿涨红跌")).OnClick(func() {
-			st.colors(hexColor{}, hexColor{}, hexColor{})
-			a.settingsRevision++
-			a.publishUI()
-			a.cell.repaintData()
-		})
-		ui.Button(lang.T("红涨绿跌")).OnClick(func() {
-			st.colors(hexColor(def.down), hexColor(def.up), hexColor{})
-			a.settingsRevision++
-			a.publishUI()
-			a.cell.repaintData()
-		})
-		ui.Button(lang.T("白涨黑跌")).OnClick(func() {
-			st.mono(t.Dark)
-			a.settingsRevision++
-			a.publishUI()
-			a.cell.repaintData()
-		})
+	ui.Show(modelValue(a, func() bool { return a.chartType() == "tpo" }), func() {
+		a.tpoSettingsPage(t, k)
 	})
-	def := st.palette(t.Dark)
-	bodyColors := func() (s.Color, s.Color) { return def.up, def.down }
-	barColors := func() (s.Color, s.Color) { return st.Up.or(def.up), st.Down.or(def.down) }
-	a.checkRow(&st.Body, "实体", func() { a.upDown("实体", &st.Up, &st.Down, bodyColors) })
-	a.checkRow(&st.Borders, "边框", func() { a.upDown("边框", &st.BorderUp, &st.BorderDown, barColors) })
-	a.checkRow(&st.Wick, "影线", func() { a.upDown("影线", &st.WickUp, &st.WickDown, barColors) })
-	row("折线和面积", func() {
-		a.well("折线", func() (s.Color, hexColor) { return st.Line.or(k.accent), st.Line }, func(h hexColor) { st.Line = h })
-	})
-	// What reads on the chart in the up and down colors: the last price's
-	// label and line, the legend, the top bar's price, the watchlist's moves.
-	row("标签和文字", func() {
-		a.dropdown("标签和文字", inkModes, st.Ink, func(v string) { st.Ink = v }).
-			Tooltip(lang.T("价格标签、图例和涨跌数字用的颜色；实体颜色和背景太接近时，自动换成边框色"))
-	})
-	ui.Show(modelValue(a, func() bool { return st.Ink == "custom" }), func() {
-		row("文字颜色", func() {
-			a.upDown("文字", &st.InkUp, &st.InkDown, func() (s.Color, s.Color) {
-				auto := *st
-				auto.Ink = ""
-				colors := def
-				colors.bodyUp, colors.bodyDown = barColors()
-				colors = colors.withInk(&auto, st.Background.or(colors.bg))
-				return colors.up, colors.down
+	ui.Show(modelValue(a, func() bool { return a.chartType() != "tpo" }), func() {
+		section(t, "颜色")
+		row("快速配色", func() {
+			def := paletteFor(t.Dark)
+			ui.Button(lang.T("绿涨红跌")).OnClick(func() {
+				st.colors(hexColor{}, hexColor{}, hexColor{})
+				a.settingsRevision++
+				a.publishUI()
+				a.cell.repaintData()
+			})
+			ui.Button(lang.T("红涨绿跌")).OnClick(func() {
+				st.colors(hexColor(def.down), hexColor(def.up), hexColor{})
+				a.settingsRevision++
+				a.publishUI()
+				a.cell.repaintData()
+			})
+			ui.Button(lang.T("白涨黑跌")).OnClick(func() {
+				st.mono(t.Dark)
+				a.settingsRevision++
+				a.publishUI()
+				a.cell.repaintData()
 			})
 		})
-	})
-	a.checkRow(&st.PrevClose, "按前收盘价着色", nil)
+		def := st.palette(t.Dark)
+		bodyColors := func() (s.Color, s.Color) { return def.up, def.down }
+		barColors := func() (s.Color, s.Color) { return st.Up.or(def.up), st.Down.or(def.down) }
+		a.checkRow(&st.Body, "实体", func() { a.upDown(t, "实体", &st.Up, &st.Down, bodyColors) })
+		a.checkRow(&st.Borders, "边框", func() { a.upDown(t, "边框", &st.BorderUp, &st.BorderDown, barColors) })
+		a.checkRow(&st.Wick, "影线", func() { a.upDown(t, "影线", &st.WickUp, &st.WickDown, barColors) })
+		row("折线和面积", func() {
+			a.well(t, "折线", func() (s.Color, hexColor) { return st.Line.or(k.accent), st.Line }, func(h hexColor) { st.Line = h })
+		})
+		// What reads on the chart in the up and down colors: the last price's
+		// label and line, the legend, the top bar's price, the watchlist's moves.
+		row("标签和文字", func() {
+			a.dropdown("标签和文字", inkModes, st.Ink, func(v string) { st.Ink = v }).
+				Tooltip(lang.T("价格标签、图例和涨跌数字用的颜色；实体颜色和背景太接近时，自动换成边框色"))
+		})
+		ui.Show(modelValue(a, func() bool { return st.Ink == "custom" }), func() {
+			row("文字颜色", func() {
+				a.upDown(t, "文字", &st.InkUp, &st.InkDown, func() (s.Color, s.Color) {
+					auto := *st
+					auto.Ink = ""
+					colors := def
+					colors.bodyUp, colors.bodyDown = barColors()
+					colors = colors.withInk(&auto, st.Background.or(colors.bg))
+					return colors.up, colors.down
+				})
+			})
+		})
+		a.checkRow(&st.PrevClose, "按前收盘价着色", nil)
 
-	section(t, "显示")
-	a.checkRow(&st.Volume, "成交量", nil)
-	row("价格精度", func() {
-		a.dropdown("价格精度", precisions, strconv.Itoa(st.Precision), func(v string) { st.Precision, _ = strconv.Atoi(v) })
-	})
-	row("双击图表", func() {
-		a.dropdown("双击图表", dblClicks, st.DoubleClick, func(v string) { st.DoubleClick = v })
-	})
-	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Align(s.Center)).Children(func() {
-		clickIntradayValue := ui.NewSignal(st.ClickIntraday)
-		ui.Checkbox(clickIntradayValue, lang.T("单击 K 线打开分时")).OnChange(func() { st.ClickIntraday = clickIntradayValue.Peek() }).Key("check-单击 K 线打开分时").
-			Tooltip(lang.T("日线图可右键打开当天分时图；勾上后单击 K 线也能打开"))
+		section(t, "显示")
+		a.checkRow(&st.Volume, "成交量", nil)
+		row("价格精度", func() {
+			a.dropdown("价格精度", precisions, strconv.Itoa(st.Precision), func(v string) { st.Precision, _ = strconv.Atoi(v) })
+		})
+		row("双击图表", func() {
+			a.dropdown("双击图表", dblClicks, st.DoubleClick, func(v string) { st.DoubleClick = v })
+		})
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Align(s.Center)).Children(func() {
+			clickIntradayValue := ui.NewSignal(st.ClickIntraday)
+			ui.Checkbox(clickIntradayValue, lang.T("单击 K 线打开分时")).OnChange(func() { st.ClickIntraday = clickIntradayValue.Peek() }).Key("check-单击 K 线打开分时").
+				Tooltip(lang.T("日线图可右键打开当天分时图；勾上后单击 K 线也能打开"))
+		})
 	})
 }
 
@@ -479,25 +490,25 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(t, "背景和网格")
 	row("背景", func() {
-		a.well("背景", func() (s.Color, hexColor) { return st.Background.or(k.bg), st.Background }, func(h hexColor) { st.Background = h })
+		a.well(t, "背景", func() (s.Color, hexColor) { return st.Background.or(k.bg), st.Background }, func(h hexColor) { st.Background = h })
 	})
 	a.checkRow(&st.VertGrid, "垂直网格线", func() {
-		a.well("垂直网格线颜色", func() (s.Color, hexColor) { return st.VertColor.or(k.grid), st.VertColor }, func(h hexColor) { st.VertColor = h })
+		a.well(t, "垂直网格线颜色", func() (s.Color, hexColor) { return st.VertColor.or(k.grid), st.VertColor }, func(h hexColor) { st.VertColor = h })
 	})
 	a.checkRow(&st.HorzGrid, "水平网格线", func() {
-		a.well("水平网格线颜色", func() (s.Color, hexColor) { return st.HorzColor.or(k.grid), st.HorzColor }, func(h hexColor) { st.HorzColor = h })
+		a.well(t, "水平网格线颜色", func() (s.Color, hexColor) { return st.HorzColor.or(k.grid), st.HorzColor }, func(h hexColor) { st.HorzColor = h })
 	})
 	a.checkRow(&st.Breaks, "交易日分隔线", func() {
-		a.well("分隔线颜色", func() (s.Color, hexColor) { return st.BreakColor.or(k.breaks()), st.BreakColor }, func(h hexColor) { st.BreakColor = h })
+		a.well(t, "分隔线颜色", func() (s.Color, hexColor) { return st.BreakColor.or(k.breaks()), st.BreakColor }, func(h hexColor) { st.BreakColor = h })
 		a.dropdown("分隔线线型", crossStyles, st.BreakStyle, func(v string) { st.BreakStyle = v }).Style(s.Width(120))
 		a.dropdown("分隔线粗细", lineWidths, strconv.Itoa(st.BreakWidth), func(v string) { st.BreakWidth, _ = strconv.Atoi(v) }).Style(s.Width(96))
 	})
 	row("十字光标", func() {
-		a.well("十字光标颜色", func() (s.Color, hexColor) { return st.Cross.or(k.cross), st.Cross }, func(h hexColor) { st.Cross = h })
+		a.well(t, "十字光标颜色", func() (s.Color, hexColor) { return st.Cross.or(k.cross), st.Cross }, func(h hexColor) { st.Cross = h })
 		a.dropdown("十字光标线型", crossStyles, st.CrossStyle, func(v string) { st.CrossStyle = v }).Style(s.Width(120))
 	})
 	a.checkRow(&st.Watermark, "水印", func() {
-		a.well("水印颜色", func() (s.Color, hexColor) { return st.WatermarkColor.or(k.text.Alpha(0.07)), st.WatermarkColor }, func(h hexColor) { st.WatermarkColor = h })
+		a.well(t, "水印颜色", func() (s.Color, hexColor) { return st.WatermarkColor.or(k.text.Alpha(0.07)), st.WatermarkColor }, func(h hexColor) { st.WatermarkColor = h })
 		cur := ""
 		if st.WatermarkSize != 0 {
 			cur = strconv.FormatFloat(st.WatermarkSize, 'f', -1, 64)
@@ -557,7 +568,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 		a.dropdown("自动和对数按钮", buttonModes, st.Buttons, func(v string) { st.Buttons = v })
 	})
 	row("坐标文字", func() {
-		a.well("坐标文字颜色", func() (s.Color, hexColor) { return st.TextColor.or(k.muted), st.TextColor }, func(h hexColor) { st.TextColor = h })
+		a.well(t, "坐标文字颜色", func() (s.Color, hexColor) { return st.TextColor.or(k.muted), st.TextColor }, func(h hexColor) { st.TextColor = h })
 		a.dropdown("坐标文字大小", textSizes, strconv.Itoa(int(st.TextSize)), func(v string) { st.TextSize, _ = strconv.ParseFloat(v, 64) }).Style(s.Width(120))
 	})
 	a.checkRow(&st.NoOverlap, "无重叠标签", nil)

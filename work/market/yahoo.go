@@ -458,6 +458,22 @@ func (in Instrument) SessionStart(t int64) int64 {
 	return s.UnixMilli()
 }
 
+// TradingDay is midnight UTC of the trading date containing t.
+func (in Instrument) TradingDay(t int64) int64 {
+	start := time.UnixMilli(in.SessionStart(t)).In(in.clock())
+	day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, in.clock())
+	switch {
+	case IsCnFuture(in.ID) && in.Night > 0:
+		day = day.AddDate(0, 0, 1)
+		for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
+			day = day.AddDate(0, 0, 1)
+		}
+	case in.Future || in.Spot > 0 && in.Opens >= 17*time.Hour:
+		day = day.AddDate(0, 0, 1)
+	}
+	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
+}
+
 // Klines asks Yahoo first and falls back to the free sources if it does not
 // answer. The fallback is skipped entirely while Yahoo is cooling off.
 func (y Yahoo) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {

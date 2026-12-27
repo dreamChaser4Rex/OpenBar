@@ -113,7 +113,7 @@ func (a *application) rangeFits(p rangePreset) bool {
 	}
 	end := time.UnixMilli(bars[n-1].T).In(a.set.Chart.loc())
 	from := p.start(end).UnixMilli()
-	if a.set.Chart.Type == "renko" && bars[0].T <= from {
+	if a.chartType() == "renko" && bars[0].T <= from {
 		i0 := sort.Search(n, func(i int) bool { return bars[i].T >= from })
 		if n-i0 >= 2 {
 			return true
@@ -150,7 +150,7 @@ func (a *application) seekPending() {
 	bars, _ := a.displayBars()
 	if a.loading || len(bars) == 0 || a.plotW <= 0 {
 		if a.err != "" {
-			a.pendingFit, a.gotoAt = "", 0
+			a.pendingFit, a.gotoAt, a.pendingLookbackDays = "", 0, 0
 		}
 		return
 	}
@@ -161,6 +161,30 @@ func (a *application) seekPending() {
 	if a.gotoAt != 0 {
 		a.seekDate()
 	}
+	if a.pendingLookbackDays > 0 {
+		a.seekLookback()
+	}
+}
+
+func (a *application) seekLookback() {
+	days := a.pendingLookbackDays
+	bars, _ := a.displayBars()
+	if days <= 0 || a.loading || len(bars) == 0 || a.plotW <= 0 {
+		return
+	}
+	end := time.UnixMilli(bars[len(bars)-1].T).In(a.set.Chart.loc())
+	start := end.AddDate(0, 0, -days).UnixMilli()
+	i0 := sort.Search(len(bars), func(i int) bool { return bars[i].T >= start })
+	a.view.spacing = min(max(a.plotW/(float32(len(bars)-i0)+a.home()), minSpacing), a.widest())
+	a.view.offset = a.home()
+	a.clampView(&a.view, a.plotW, len(bars))
+	a.scale = prices{}
+	a.syncTime()
+	if bars[0].T > start && !a.atStart {
+		a.loadOlder()
+		return
+	}
+	a.pendingLookbackDays = 0
 }
 
 // seekDate centers the bar holding gotoAt. One older than the bars loaded

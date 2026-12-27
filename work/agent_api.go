@@ -337,7 +337,7 @@ func (a *application) apiState(ctx context.Context) (apiState, error) {
 			resp = apiState{
 				Symbol:        cl.symbol,
 				Interval:      cl.interval,
-				ChartType:     cmp.Or(a.set.Chart.Type, "candles"),
+				ChartType:     cmp.Or(a.chartType(), "candles"),
 				Scale:         cmp.Or(a.set.Chart.Scale, "regular"),
 				LastPrice:     last,
 				BarCount:      len(cl.bars),

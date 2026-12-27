@@ -555,10 +555,10 @@ func TestNotesCSVAndSettingsUI(t *testing.T) {
 
 	// 5. Verify chart context menu has "导出 CSV 数据…".
 	tt.RightClickAt(testPoint(a.bounds.X+200, 300))
-	if menu := tt.Menu(); !slices.Contains(menu, "导出 CSV 数据…") {
+	if menu := contextMenuLabels(tt); !slices.Contains(menu, "导出 CSV 数据…") {
 		t.Errorf("chart context menu missing 导出 CSV 数据…: %v", menu)
 	}
-	tt.CloseMenu()
+	closeContextMenu(tt)
 
 	// 6. Export CSV via Snapshot popover and Tools popover.
 	wantCSV := formatBarsCSV(a.bars, a.set.Chart.loc())

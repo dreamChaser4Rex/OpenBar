@@ -138,10 +138,10 @@ func at(a *application, i int, v float64) (float32, float32) {
 func openDayFromMenu(t *testing.T, tt *ui.Tester, a *application, i int) {
 	t.Helper()
 	tt.RightClickAt(testPoint(at(a, i, a.bars[i].C)))
-	if !slices.Contains(tt.Menu(), "打开当天分时图") {
-		t.Fatalf("no intraday item in %v", tt.Menu())
+	if !slices.Contains(contextMenuLabels(tt), "打开当天分时图") {
+		t.Fatalf("no intraday item in %v", contextMenuLabels(tt))
 	}
-	if err := tt.ChooseMenuItem("打开当天分时图"); err != nil {
+	if err := chooseContextMenuItem(tt, "打开当天分时图"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -169,18 +169,18 @@ func TestIntradayFromTheColumn(t *testing.T) {
 	tt.Frame()
 	x, y := at(a, n-1, b.C)
 	tt.RightClickAt(testPoint(x+3*a.view.spacing, y))
-	if slices.Contains(tt.Menu(), "打开当天分时图") {
+	if slices.Contains(contextMenuLabels(tt), "打开当天分时图") {
 		t.Fatal("future column offers intraday")
 	}
-	tt.CloseMenu()
+	closeContextMenu(tt)
 	a.open("BTCUSDT", "1h")
 	a.loading, a.bars = false, fakeBars(300, 3_600_000)
 	tt.Frame()
 	tt.RightClickAt(testPoint(at(a, 290, a.bars[290].C)))
-	if slices.Contains(tt.Menu(), "打开当天分时图") {
+	if slices.Contains(contextMenuLabels(tt), "打开当天分时图") {
 		t.Fatal("hourly chart offers intraday")
 	}
-	tt.CloseMenu()
+	closeContextMenu(tt)
 }
 
 // With the setting on, a click opens the minutes too, not a drag; the

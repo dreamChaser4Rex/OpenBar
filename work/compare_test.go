@@ -370,10 +370,10 @@ func TestCompareOverlayUI(t *testing.T) {
 	// 4. Add SOLUSDT via chart right-click context menu "对比品种…",
 	// and also verify clicking a search result row (PEPE/USDT) directly.
 	tt.RightClickAt(testPoint(chartLeft(a)+320, chartTop(a)+260))
-	if !slices.Contains(tt.Menu(), "对比品种…") {
-		t.Fatalf("chart context menu lacks 对比品种…: %v", tt.Menu())
+	if !slices.Contains(contextMenuLabels(tt), "对比品种…") {
+		t.Fatalf("chart context menu lacks 对比品种…: %v", contextMenuLabels(tt))
 	}
-	if err := tt.ChooseMenuItem("对比品种…"); err != nil {
+	if err := chooseContextMenuItem(tt, "对比品种…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -482,8 +482,8 @@ func TestCompareOverlayUI(t *testing.T) {
 	}
 	checkEnglish("compare chart", tt.Texts())
 	tt.RightClickAt(testPoint(chartLeft(a)+320, chartTop(a)+260))
-	checkEnglish("compare chart menu", tt.Menu())
-	tt.CloseMenu()
+	checkEnglish("compare chart menu", contextMenuLabels(tt))
+	closeContextMenu(tt)
 	click(t, tt, "Compare")
 	if !tt.HasText("Compare symbol") {
 		t.Fatalf("English compare dialog lacks 'Compare symbol': %v", tt.Texts())
@@ -591,7 +591,7 @@ func TestCompareAutoRestoreScale(t *testing.T) {
 	}
 	// Switch manually back to percent via right-click menu -> compareAutoPct stays false.
 	tt.RightClickAt(testPoint(chartLeft(d)+200, chartTop(d)+200))
-	if err := tt.ChooseMenuItem("百分比坐标"); err != nil {
+	if err := chooseContextMenuItem(tt, "百分比坐标"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

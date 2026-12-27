@@ -317,11 +317,34 @@ var builtinFuncs map[string]*bfn
 
 var v4Inputs = map[string]string{"study": "indicator", "iff": "iff", "security": "request.security"}
 
+func compileStringCast(c *compiler, a []cx, x *callX) (cx, error) {
+	if !given(a[0]) {
+		return cx{}, errAt(x.t, "%s 少了参数 x", x.fn)
+	}
+	if a[0].k != kFloat && a[0].k != kStr {
+		return cx{}, errAt(a[0].tok, "%s 的参数要是文字或数值", x.fn)
+	}
+	v := a[0]
+	if v.k == kStr {
+		return v, nil
+	}
+	if e := c.enums[v.obj]; e != nil {
+		return cx{k: kStr, s: func(m *Machine) string { return e.title(v.f(m)) }}, nil
+	}
+	return cx{k: kStr, s: func(m *Machine) string { return numText(v.f(m)) }}, nil
+}
+
 func init() {
 	builtinFuncs = map[string]*bfn{
-		"na": pure([]string{"x"}, 1, func(a []cx) func(m *Machine) float64 {
-			return func(m *Machine) float64 { return boolF(math.IsNaN(a[0].f(m))) }
-		}),
+		"na": {params: []string{"x"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if a[0].k == kStr {
+				return numX(func(*Machine) float64 { return 0 }), nil
+			}
+			if err := need(x, a, []string{"x"}, "x"); err != nil {
+				return cx{}, err
+			}
+			return numX(func(m *Machine) float64 { return boolF(math.IsNaN(a[0].f(m))) }), nil
+		}},
 		"nz": pure([]string{"source", "replacement"}, 1, func(a []cx) func(m *Machine) float64 {
 			r := or(a[1], 0)
 			return func(m *Machine) float64 {
@@ -347,6 +370,7 @@ func init() {
 		"bool": pure([]string{"x"}, 1, func(a []cx) func(m *Machine) float64 {
 			return func(m *Machine) float64 { return boolF(truth(a[0].f(m))) }
 		}),
+		"string": {params: []string{"x"}, pure: true, compile: compileStringCast},
 		"fixnan": {params: []string{"source"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if err := need(x, a, []string{"source"}, "source"); err != nil {
 				return cx{}, err
@@ -389,6 +413,7 @@ func init() {
 		"math.pow": pure([]string{"base", "exponent"}, 2, func(a []cx) func(m *Machine) float64 {
 			return func(m *Machine) float64 { return math.Pow(a[0].f(m), a[1].f(m)) }
 		}),
+
 		"math.round": pure([]string{"number", "precision"}, 1, func(a []cx) func(m *Machine) float64 {
 			if !given(a[1]) {
 				return func(m *Machine) float64 { return roundHalfUp(a[0].f(m)) }
@@ -946,7 +971,7 @@ func init() {
 			}
 		}),
 
-		"timestamp": {params: []string{"year", "month", "day", "hour", "minute", "second"}, compile: compileTimestamp},
+		"timestamp": {params: []string{"year", "month", "day", "hour", "minute", "second", "timezone"}, compile: compileTimestamp},
 		"timeframe.change": {params: []string{"timeframe"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if !given(a[0]) || a[0].k != kStr {
 				return cx{}, errAt(x.t, "timeframe.change 的周期要是文字，如 \"D\"")
@@ -1043,7 +1068,7 @@ func init() {
 		builtinFuncs[name] = inputFn(kind)
 	}
 	builtinFuncs["indicator"] = &bfn{params: []string{"title", "shorttitle", "overlay", "format", "precision", "max_labels_count", "max_lines_count", "max_boxes_count", "max_polylines_count"}, global: true, compile: compileIndicator}
-	builtinFuncs["plot"] = &bfn{params: []string{"series", "title", "color", "linewidth", "style", "trackprice", "histbase", "offset", "join", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compilePlot}
+	builtinFuncs["plot"] = &bfn{params: []string{"series", "title", "color", "linewidth", "style", "trackprice", "histbase", "offset", "join", "editable", "show_last", "display", "format", "precision", "force_overlay", "linestyle"}, global: true, compile: compilePlot}
 	builtinFuncs["plotcandle"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "wickcolor", "editable", "show_last", "bordercolor", "display", "format", "precision", "force_overlay"}, global: true, compile: compileCandle}
 	builtinFuncs["plotbar"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compileBar}
 	builtinFuncs["hline"] = &bfn{params: []string{"price", "title", "color", "linestyle", "linewidth", "editable", "display"}, global: true, compile: compileHline}
@@ -1314,6 +1339,30 @@ func (m *Machine) dayOf(t int64) int64 {
 	return time.UnixMilli(t).In(m.env.Loc).Truncate(24 * time.Hour).UnixMilli()
 }
 
+func timeTradingDayFor(env Env, t int64) int64 {
+	if env.TradingDay != nil {
+		return env.TradingDay(t)
+	}
+	loc := env.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	at := time.UnixMilli(t).In(loc)
+	return time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
+}
+
+func (m *Machine) timeTradingDay(t int64) int64 {
+	day := timeTradingDayFor(m.env, t)
+	if m.parent == nil {
+		m.usedTradingDay = true
+		if m.tradingDayTimes == nil {
+			m.tradingDayTimes = map[int64]int64{}
+		}
+		m.tradingDayTimes[t] = day
+	}
+	return day
+}
+
 // periodOf is when the period tf ("D", "W", "M", or minutes) the bar
 // opening at t is in starts.
 func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, error) {
@@ -1506,9 +1555,22 @@ func compileTimestamp(c *compiler, a []cx, x *callX) (cx, error) {
 	if err := need(x, a, []string{"year", "month", "day"}, "year", "month", "day"); err != nil {
 		return cx{}, err
 	}
+	if given(a[6]) && a[6].k != kStr {
+		return cx{}, errAt(a[6].tok, "timestamp 的 timezone 要是文字")
+	}
 	h, mi, s := or(a[3], 0), or(a[4], 0), or(a[5], 0)
 	return numX(func(m *Machine) float64 {
-		t := time.Date(int(a[0].f(m)), time.Month(int(a[1].f(m))), int(a[2].f(m)), int(h.f(m)), int(mi.f(m)), int(s.f(m)), 0, m.env.Loc)
+		loc := m.env.Loc
+		if loc == nil {
+			loc = time.UTC
+		}
+		if given(a[6]) {
+			var ok bool
+			if loc, ok = formatTimeLocation(a[6].s(m)); !ok {
+				m.runErr("timestamp 认不出时区 %q", a[6].s(m))
+			}
+		}
+		t := time.Date(int(a[0].f(m)), time.Month(int(a[1].f(m))), int(a[2].f(m)), int(h.f(m)), int(mi.f(m)), int(s.f(m)), 0, loc)
 		return float64(t.UnixMilli())
 	}), nil
 }

@@ -95,6 +95,7 @@ type application struct {
 	pal         palette                  // the colors the last frame drew with, for a snapshot
 	ivq         ivQuick                  // the box a digit typed opens, to switch the bar size
 	ivNew       ivNew                    // the bar size being made at the foot of the menu of them
+	ivHistory   ivHistoryInput           // the manual lookback range in the period menu
 	naming      naming                   // a list's or a section's name being typed
 	openTickers func() ([]byte, error)   // a file of markets to add to the watchlist, nil for none
 	reveal      string                   // the market the watchlist scrolls to, stepped to by the keys
@@ -213,7 +214,11 @@ type application struct {
 	brushMenu, fibMenu, shapeMenu bool // and those under 画笔, 斐波那契回撤 and 矩形
 	magnetMenu                    bool // the magnet's: weak, strong, to indicators
 	// The object tree: open.
-	treeOpen bool
+	treeOpen          bool
+	tpoMenuCell       *cell
+	tpoMenuKey        int64
+	tpoMergeSelection int64
+	tpoMergeSelecting bool
 
 	// The indicators: the list to add them from and the dialog setting one,
 	// with it as it was, for 取消.
@@ -266,20 +271,23 @@ type application struct {
 
 	// The settings dialog: open, and the style and the language as they
 	// were, for 取消, the 快期 account's and local API's too.
-	dialog, editing  bool
-	before           style
-	oandaBefore      oandaSettings // the OANDA account as the settings opened, for 取消
-	beforeTq         [2]string
-	ashareBefore     market.AShareSource
-	twelveBefore     twelveSettings // the Twelve Data account as the settings opened, for 取消
-	twelveCheck      twelveCheck
-	beforeAPI        bool
-	beforeAPIPort    int
-	aiScriptsBefore  bool
-	apiPortInput     string
-	klineCacheInput  string
-	keysBefore       keyBinds
-	settingsRevision int
+	dialog, editing    bool
+	before             style
+	beforeChartCell    *cell
+	beforeChartType    string
+	beforeChartTypeSet bool
+	oandaBefore        oandaSettings // the OANDA account as the settings opened, for 取消
+	beforeTq           [2]string
+	ashareBefore       market.AShareSource
+	twelveBefore       twelveSettings // the Twelve Data account as the settings opened, for 取消
+	twelveCheck        twelveCheck
+	beforeAPI          bool
+	beforeAPIPort      int
+	aiScriptsBefore    bool
+	apiPortInput       string
+	klineCacheInput    string
+	keysBefore         keyBinds
+	settingsRevision   int
 
 	// The settings dialog's 下单确认 switches are inverted from the stored
 	// skip flags; they are written back only when 确认 keeps the settings.
@@ -752,6 +760,33 @@ func (a *application) current() (s settings) {
 		s.Drawings = maps.Clone(s.Drawings)
 		s.Drawings[a.front.cells[a.front.active].symbol] = cloneDrawings(a.drawBefore)
 	}
+	if a.editing && a.beforeChartCell != nil {
+		restoreType := func(cs *chartSettings) {
+			cs.ChartType, cs.ChartTypeSet = a.beforeChartType, a.beforeChartTypeSet
+		}
+		for i, c := range a.cells {
+			if c == a.beforeChartCell && i < len(s.Charts) {
+				restoreType(&s.Charts[i])
+			}
+		}
+		for i, t := range a.tabs {
+			for j, c := range t.cells {
+				if c == a.beforeChartCell && i < len(s.Tabs) && j < len(s.Tabs[i].Charts) {
+					restoreType(&s.Tabs[i].Charts[j])
+					if i == s.Tab && j < len(s.Charts) {
+						restoreType(&s.Charts[j])
+					}
+				}
+			}
+		}
+		for i, w := range a.windows[1:] {
+			for j, c := range w.cells {
+				if c == a.beforeChartCell && i < len(s.Windows) && j < len(s.Windows[i].Charts) {
+					restoreType(&s.Windows[i].Charts[j])
+				}
+			}
+		}
+	}
 	return s
 }
 
@@ -800,7 +835,7 @@ func (a *application) open(sym, iv string) {
 	a.sel, a.creating = 0, nil
 	a.olderFailed, a.olderFails = time.Time{}, 0
 	a.resetPineHistory()
-	a.pendingFit, a.gotoAt = "", 0
+	a.pendingFit, a.gotoAt, a.pendingLookbackDays = "", 0, 0
 	a.view.offset = a.home()
 	beforeCompares := len(a.compares)
 	a.compares = slices.DeleteFunc(a.compares, func(cs *compareSeries) bool { return cs.Symbol == sym })
@@ -1089,15 +1124,16 @@ func (a *application) refreshPreview(f *sharedFeed, bars []market.Bar, sym, iv s
 // page has a different start, and a replay displays its own cut of the page.
 func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool) {
 	var bricks map[*cell]int
-	if a.set.Chart.Type == "renko" {
-		for _, c := range f.cells {
-			if c.view.offset < 0 && !c.replay.active && (c.feedPage != nil || refetch) {
+	for _, c := range f.cells {
+		a.on(c, func() {
+			if a.chartType() == "renko" && c.view.offset < 0 && !c.replay.active && (c.feedPage != nil || refetch) {
 				if bricks == nil {
 					bricks = make(map[*cell]int)
 				}
-				a.on(c, func() { before, _ := a.displayBars(); bricks[c] = len(before) })
+				before, _ := a.displayBars()
+				bricks[c] = len(before)
 			}
-		}
+		})
 	}
 	pageSize := fullPageBars
 	if f.preview {
@@ -1137,7 +1173,7 @@ func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool)
 					a.scrollAfterMerge(p.added, bricks[c])
 				}
 			}
-			if a.set.Chart.Type == "renko" && c.view.offset < 0 && !slices.Contains(a.windowCells(), c) {
+			if a.chartType() == "renko" && c.view.offset < 0 && !slices.Contains(a.windowCells(), c) {
 				c.dispCache = displayBarCache{}
 			}
 		})
@@ -1153,7 +1189,7 @@ func (a *application) addBars(got []market.Bar) {
 		a.restoreReplay()
 		return
 	}
-	renkoScrolled := a.view.offset < 0 && a.set.Chart.Type == "renko"
+	renkoScrolled := a.view.offset < 0 && a.chartType() == "renko"
 	beforeN := 0
 	if renkoScrolled {
 		beforeBars, _ := a.displayBars()
@@ -1166,7 +1202,7 @@ func (a *application) addBars(got []market.Bar) {
 
 func (a *application) scrollAfterMerge(added, beforeN int) {
 	if a.view.offset < 0 {
-		if a.set.Chart.Type == "renko" {
+		if a.chartType() == "renko" {
 			if beforeN > 0 {
 				afterBars, _ := a.displayBars()
 				added = len(afterBars) - beforeN
@@ -1260,7 +1296,7 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		return
 	}
 	var edgeT int64
-	pinRenko := a.set.Chart.Type == "renko" && a.view.offset < 0 && len(a.bars) > 0
+	pinRenko := a.chartType() == "renko" && a.view.offset < 0 && len(a.bars) > 0
 	if pinRenko {
 		if before, _ := a.displayBars(); len(before) > 0 {
 			v := a.view

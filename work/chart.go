@@ -436,6 +436,18 @@ func autoDecimals(p float64) int {
 
 func formatPrice(p float64, d int) string { return strconv.FormatFloat(p, 'f', d, 64) }
 
+func formatShortPrice(p float64, d int) string {
+	for _, unit := range []struct {
+		value  float64
+		suffix string
+	}{{1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "K"}} {
+		if math.Abs(p) >= unit.value {
+			return strconv.FormatFloat(p/unit.value, 'f', min(d, 2), 64) + unit.suffix
+		}
+	}
+	return formatPrice(p, d)
+}
+
 func formatSigned(v float64, d int) string {
 	if v < 0 {
 		return "-" + formatPrice(-v, d)

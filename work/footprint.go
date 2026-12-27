@@ -420,8 +420,11 @@ func rowStep(tick, price float64) float64 {
 // widest is how wide a bar may be zoomed: wider in a footprint chart, for
 // its numbers.
 func (a *application) widest() float32 {
-	if a.set.Chart.Type == "footprint" {
+	switch a.chartType() {
+	case "footprint":
 		return fpMaxSpacing
+	case "tpo":
+		return tpoMaxSpacing
 	}
 	return maxSpacing
 }
@@ -431,7 +434,7 @@ func (a *application) widest() float32 {
 // does not; each frame it tells the backfill how far back they need to go.
 func (a *application) syncFootprint() {
 	var tf tradeFeed
-	want := (a.set.Chart.Type == "footprint" || a.flowNeed() != math.MaxInt64) && len(a.live()) > 0
+	want := (a.chartType() == "footprint" || a.flowNeed() != math.MaxInt64) && len(a.live()) > 0
 	if want {
 		tf, want = a.tradesOf(a.symbol)
 	}
