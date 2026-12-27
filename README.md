@@ -348,6 +348,27 @@ From the longest bar size the exchange has that divides them: Binance's 6 minute
 
 ## Development, Testing & Release
 
+- **Prerequisites**: Go 1.27.3 or newer, installed and available on `PATH` (`go version` should work in the terminal). On Windows, restart PowerShell or VS Code after installing Go so the updated `PATH` is loaded. If Go is installed in the standard location but the current PowerShell session cannot find it, run `$env:Path = "C:\Program Files\Go\bin;$env:Path"` for that session, then check `go version`. Native desktop builds also require the platform tooling for MyGo.
+- **Run from source**:
+  ```sh
+  cd work
+  go run .
+  ```
+- **Build a local development binary**:
+  ```sh
+  cd work
+  go build -o openbar.exe .   # Windows
+  go build -o openbar .       # macOS or Linux
+  ```
+  Run the binary from the repository root or keep it in `work/`; no local HTTP server or web build is required.
+- **Build packaged release assets**:
+  ```sh
+  go run tools/release.go setup
+  openbar-release build -platform windows/amd64
+  openbar-release build -platform darwin/arm64
+  openbar-release build -platform linux/amd64
+  ```
+  Run release builds from the repository root. Add the platforms or output flags needed for the target; release signing additionally requires `MYGO_UPDATER_PRIVATE_KEY` or the default local updater key.
 - **Headless UI tests**: `cd work && go test ./...` drives real clicks and drags via MyGo `ui.Tester` offline.
 - **Live feed tests**: `CANDLE_LIVE=1 go test -run TestLive .`, `TestExchangesLive`, `TestYahooForexLive`, and `TestTencentLive` in `./market`.
 - **Refresh screenshots**:

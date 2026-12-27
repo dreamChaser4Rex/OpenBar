@@ -584,10 +584,10 @@ func TestCompareAutoRestoreScale(t *testing.T) {
 	if d.set.Chart.Scale != "percent" || !d.compareAutoPct {
 		t.Fatalf("setup: scale=%q autoPct=%v", d.set.Chart.Scale, d.compareAutoPct)
 	}
-	// Click "对数" scale button -> clears compareAutoPct.
-	click(t, tt, "对数")
+	// Click "L" scale button -> clears compareAutoPct.
+	click(t, tt, "L")
 	if d.set.Chart.Scale != "log" || d.compareAutoPct {
-		t.Fatalf("after clicking 对数: scale=%q autoPct=%v, want log, false", d.set.Chart.Scale, d.compareAutoPct)
+		t.Fatalf("after clicking L: scale=%q autoPct=%v, want log, false", d.set.Chart.Scale, d.compareAutoPct)
 	}
 	// Switch manually back to percent via right-click menu -> compareAutoPct stays false.
 	tt.RightClickAt(testPoint(chartLeft(d)+200, chartTop(d)+200))

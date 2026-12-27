@@ -16,6 +16,7 @@ import (
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"candle/lang"
 	"candle/market"
 )
 
@@ -183,9 +184,30 @@ func TestScaleButtonsShowNearTheAxis(t *testing.T) {
 	if !shows(corner.X+corner.W/4, corner.Y+10) {
 		t.Fatal("the switches hide with the pointer on them")
 	}
-	click(t, tt, "对数")
+	if _, ok := tt.Find("A"); !ok {
+		t.Fatal("the auto-scale button is not labeled A")
+	}
+	if _, ok := tt.Find("L"); !ok {
+		t.Fatal("the logarithmic-scale button is not labeled L")
+	}
+	for _, explanation := range []struct {
+		label, text string
+	}{
+		{"A", "价格轴跟着 K 线自动缩放"},
+		{"L", "对数坐标"},
+	} {
+		if err := tt.Hover(explanation.label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+		if !tt.HasText(lang.T(explanation.text)) {
+			t.Fatalf("hovering %s does not explain %s", explanation.label, explanation.text)
+		}
+	}
+	click(t, tt, "L")
 	if a.set.Chart.Scale != "log" {
-		t.Fatalf("对数 left the scale %q", a.set.Chart.Scale)
+		t.Fatalf("L left the scale %q", a.set.Chart.Scale)
 	}
 	a.set.Chart.Buttons = "always"
 	a.publishUI()
@@ -445,6 +467,7 @@ func TestAppDirMovesCandles(t *testing.T) {
 // it back and 确认 keeps it.
 func TestZoom(t *testing.T) {
 	a := testApp()
+	a.set.Chart.Zoom = 0
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	tt := newTester(a, false)
 	zoomed := func(how string, want float64) {
@@ -452,13 +475,13 @@ func TestZoom(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		// Laid out in a window 1/z as wide, shown z times larger.
-		if a.uiZoom() != want || math.Abs(float64(a.winW)-1320/want) > 0.5 {
+		if math.Abs(a.uiZoom()-want) > 0.0001 || math.Abs(float64(a.winW)-1320/want) > 0.5 {
 			t.Fatalf("%s: zoom %v, laid out %v wide; want %v, %v", how, a.uiZoom(), a.winW, want, 1320/want)
 		}
 	}
 	saved := func(how string, want float64) {
 		t.Helper()
-		if z := cmp.Or(loadSettings(a.file).Chart.Zoom, 1); z != want {
+		if z := cmp.Or(loadSettings(a.file).Chart.Zoom, 1); math.Abs(z-want) > 0.0001 {
 			t.Fatalf("%s: saved zoom %v, want %v", how, z, want)
 		}
 	}
@@ -466,25 +489,32 @@ func TestZoom(t *testing.T) {
 		mods ui.Modifiers
 		key  ui.Key
 		want float64
-	}{{ui.Cmd, ui.KeyEqual, 1.1}, {ui.Cmd, ui.KeyEqual, 1.15}, {ui.Cmd, ui.KeyMinus, 1.1}, {ui.Cmd, ui.Key0, 1}} {
+	}{{ui.Cmd, ui.KeyEqual, 0.935}, {ui.Cmd, ui.KeyEqual, 0.9775}, {ui.Cmd, ui.KeyMinus, 0.935}, {ui.Cmd, ui.Key0, 0.85}} {
 		tt.Key(k.mods, k.key)
 		zoomed("a key", k.want)
-		saved("a key", k.want)
+		saved("a key", k.want/uiBaselineZoom)
 	}
 
 	openSettings(t, tt, "外观")
 	click(t, tt, "100%")
+	zoomed("100% default", 0.85)
+	click(t, tt, "85%")
+	zoomed("85% picked", 0.7225)
+	click(t, tt, "85%")
+	click(t, tt, "100%")
+	zoomed("100% restored", 0.85)
+	click(t, tt, "100%")
 	click(t, tt, "125%")
-	zoomed("125% picked", 1.25)
+	zoomed("125% picked", 1.0625)
 	click(t, tt, "取消")
-	zoomed("取消", 1)
+	zoomed("取消", 0.85)
 	saved("取消", 1)
 
 	openSettings(t, tt, "外观")
 	click(t, tt, "100%")
 	click(t, tt, "150%")
 	click(t, tt, "确认")
-	zoomed("确认", 1.5)
+	zoomed("确认", 1.275)
 	saved("确认", 1.5)
 }
 

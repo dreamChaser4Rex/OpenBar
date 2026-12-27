@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "checkpoint_seq": 3,
+  "updated_at": "2026-12-22T22:22:19Z",
+  "project": {
+    "name": "OpenBar",
+    "summary": "Native Go + MyGo desktop charting application",
+    "tracks": ["B"],
+    "stack": {"language": "Go", "ui": "MyGo", "module": "work"},
+    "hosting": "",
+    "repo": {
+      "remote": "dreamChaser4Rex/OpenBar",
+      "default_branch": "main",
+      "integration_branch": "main"
+    }
+  },
+  "options": {
+    "github": false,
+    "seo": false,
+    "ga4": {"enabled": false, "consent_gating": false},
+    "phase_3b": false,
+    "admin_panel": {"required": false, "optional_features": []}
+  },
+  "gates": {"gate_1": "n/a", "gate_2": "n/a", "gate_A": "approved", "gate_B": "n/a", "gate_R": "n/a", "phase_3b_proposal": "n/a"},
+  "position": {"phase": "Track B implementation", "phase_status": "done", "next_task_id": "", "branch": "main", "last_commit": "", "last_tag": ""},
+  "tasks": [
+    {"id": "b0-audit", "phase": "B0", "action": "Inspect project conventions and run available baseline tests", "files": [], "depends_on": [], "verify": "Baseline and implementation-specific validation recorded", "status": "done"},
+    {"id": "b1-goal", "phase": "B1", "action": "Scope the UI scale, price axis, and header changes", "files": [], "depends_on": ["b0-audit"], "verify": "Scope approved", "status": "done"},
+    {"id": "b2-ui-scale", "phase": "implementation", "action": "Map 100% scaling to the previous effective 85% size and test proportional values", "files": ["work/view.go", "work/settings_view.go", "work/settings_test.go", "work/view_test.go"], "depends_on": ["b1-goal"], "verify": "TestZoom passes", "status": "done"},
+    {"id": "b3-compact-axis", "phase": "implementation", "action": "Reduce price-axis width and abbreviate scale controls with hover explanations", "files": ["work/chart.go", "work/view.go", "work/settings_test.go", "work/compare_test.go"], "depends_on": ["b1-goal"], "verify": "Axis interaction and tooltip tests pass", "status": "done"},
+    {"id": "b4-compact-header", "phase": "implementation", "action": "Reduce native tab and toolbar header heights", "files": ["work/tabs.go", "work/view.go", "work/window_test.go"], "depends_on": ["b1-goal"], "verify": "Compact header geometry and full suite pass", "status": "done"},
+    {"id": "b5-compact-drawing-rail", "phase": "implementation", "action": "Reduce drawing-tools rail width and glyph size without shrinking floating favorites", "files": ["work/drawing_view.go", "work/favbar.go", "work/favbar_test.go", "work/wave4_test.go", "work/window_test.go"], "depends_on": ["b1-goal"], "verify": "Focused drawing-rail tests and go test ./... pass", "status": "done"}
+  ],
+  "blockers": [],
+  "awaiting_user": {"type": "none", "expects": "none", "options": [], "recommended": "none"},
+  "capabilities": {"modes": ["Build/Agent"], "current_mode": "Build/Agent", "can_write": true, "can_run": true, "can_self_switch": false, "agent_tool": "Copilot SDK in VS Code"},
+  "toolkit": [{"name": "pstack", "source": "repository instruction", "version_or_commit": "not available", "scope": "project", "installed": false}]
+}

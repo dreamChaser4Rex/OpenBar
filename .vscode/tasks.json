@@ -1,0 +1,50 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Verify repo branch and worktree",
+			"type": "shell",
+			"command": "git",
+			"args": [
+				"--no-pager",
+				"status",
+				"--short",
+				"--branch"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Verify drawing rail geometry",
+			"type": "shell",
+			"command": "C:\\Program Files\\Go\\bin\\go.exe",
+			"args": [
+				"-C",
+				"work",
+				"test",
+				"-count=1",
+				"-run",
+				"TestDrawingToolsRailCompact",
+				"."
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "Run full drawing rail regression suite",
+			"type": "shell",
+			"command": "C:\\Program Files\\Go\\bin\\go.exe",
+			"args": [
+				"-C",
+				"work",
+				"test",
+				"./..."
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		}
+	]
+}

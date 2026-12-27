@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	titleBarHeight = 44 // the toolbar's, under the tabs
+	titleBarHeight = 40 // the toolbar's, under the tabs
 	topChrome      = tabBarHeight + titleBarHeight + panelGap
 	panelGap       = 4 // the strip's grey between the toolbar and the panels, and between two of them
 	panelRound     = 8
@@ -429,8 +429,14 @@ func divider(k palette) {
 	ui.Box().Style(mygostyle.Width(1), mygostyle.Height(20), mygostyle.NoShrink(true), mygostyle.Background(k.line))
 }
 
-// uiZoom is how much the window's content is zoomed, 1 for none.
-func (a *application) uiZoom() float64 { return cmp.Or(a.set.Chart.Zoom, 1) }
+// uiZoom is the effective window zoom. 100% is the previous 85% size:
+// its multiplier is relative to the 85% baseline, keeping 85%-200%
+// selections proportional for the rest of the UI.
+const uiBaselineZoom = 0.85
+
+func (a *application) uiScale() float64 { return cmp.Or(a.set.Chart.Zoom, 1) }
+
+func (a *application) uiZoom() float64 { return a.uiScale() * uiBaselineZoom }
 
 // zoom zooms the window a step in, for dir 1, out for -1, or back to its
 // size for 0, as ⌘= ⌘- and ⌘0 do in a browser.
@@ -1110,8 +1116,8 @@ func (a *application) scaleButtons(k palette, near *ui.Signal[bool]) {
 	var auto, log ui.Element
 	buttons := ui.Row().Key("scale-buttons").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(3), mygostyle.Bottom((timeH-20)/2), mygostyle.Width(axisW-6), mygostyle.Height(20), mygostyle.Gap(2))
 	buttons.Children(func() {
-		auto = cornerButton(k, "自动", "价格轴跟着 K 线自动缩放", !a.scale.manual)
-		log = cornerButton(k, "对数", "对数坐标", st.Scale == "log")
+		auto = cornerButton(k, "A", "价格轴跟着 K 线自动缩放", !a.scale.manual)
+		log = cornerButton(k, "L", "对数坐标", st.Scale == "log")
 	})
 	if st.Buttons == "" {
 		hover := ui.NewSignal(false)

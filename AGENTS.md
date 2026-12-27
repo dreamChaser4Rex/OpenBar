@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Project memory lives in `.agent-memory/`. Read `.agent-memory/README.md` first and follow its Resume Protocol before doing anything else.
+
 OpenBar is a native Go + MyGo desktop charting app (`work/` is the Go module root).
 
 ## Default Workflow: Use `pstack` (`poteto-mode`)

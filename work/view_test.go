@@ -49,7 +49,13 @@ func (offlineRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 var offlineHTTP = &http.Client{Transport: offlineRoundTripper{}}
 
 // testApp shows fake hourly BTC bars without touching the network.
-func testApp() *application { return testAppFrom(defaultSettings()) }
+func testApp() *application {
+	set := defaultSettings()
+	// Keep the headless harness at its historical 1.0 physical layout.
+	// The real 100% setting maps to the requested 85% visual baseline.
+	set.Chart.Zoom = 1 / uiBaselineZoom
+	return testAppFrom(set)
+}
 
 // testAppFrom is testApp started on set, as from a settings file.
 func testAppFrom(set settings) *application {
@@ -274,13 +280,13 @@ func TestPriceAxis(t *testing.T) {
 	if a.scale.lo <= lo {
 		t.Fatal("dragging the chart down with the prices set by hand left them")
 	}
-	click(t, tt, "自动")
+	click(t, tt, "A")
 	if a.scale.manual {
-		t.Fatal("自动 left the prices by hand")
+		t.Fatal("A left the prices by hand")
 	}
-	click(t, tt, "自动")
+	click(t, tt, "A")
 	if !a.scale.manual {
-		t.Fatal("自动 did not hold the prices")
+		t.Fatal("A did not hold the prices")
 	}
 	a.view.offset = -40
 	a.chartInput(ui.PointerEvent{Kind: ui.PointerPress, X: ax, Y: 100, Clicks: 2})

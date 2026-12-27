@@ -278,7 +278,7 @@ func (a *application) favButtons(t *ui.Theme, k palette, size, icon, tradeW floa
 // toolWithStar is a tool's button in the column, with, while the pointer
 // is on it, a star that puts it on the bar of favorites or takes it off.
 func (a *application) toolWithStar(t *ui.Theme, k palette, tl drawTool) (b ui.Element) {
-	ui.Box().Key("tool-wrap-"+tl.kind).Group().Style(s.Width(toolBtn), s.Height(toolBtn), s.NoShrink(true)).Children(func() {
+	ui.Box().Key("tool-wrap-"+tl.kind).Group().Style(s.Width(railBtn), s.Height(railBtn), s.NoShrink(true)).Children(func() {
 		b = toolButton(t, k, "tool-"+tl.kind, tl.label, tl.icon, a.tool == tl.kind)
 		fav := a.isFav(tl.kind)
 		label, icon, col := lang.T("加入常用工具栏"), starIcon, t.TextMuted

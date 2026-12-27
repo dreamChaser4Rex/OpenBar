@@ -339,9 +339,9 @@ func TestStarTheRuler(t *testing.T) {
 	}
 }
 
-// The floating bar draws a tool's icon as the tools' column does: as large,
-// and as fine.
-func TestFavBarIconsMatchTheToolColumn(t *testing.T) {
+// The floating favorites bar keeps its larger icons; the left tools rail is
+// intentionally more compact.
+func TestFavBarIconsLargerThanToolColumn(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, true)
 	img := tt.Image()
@@ -367,8 +367,8 @@ func TestFavBarIconsMatchTheToolColumn(t *testing.T) {
 	}
 	cw, ch, cn := ink("趋势线")
 	fw, fh, fn := ink("常用 趋势线")
-	if cw != fw || ch != fh || cn != fn {
-		t.Fatalf("the column's trend line icon is %dx%d with %d pixels inked, the bar's %dx%d with %d", cw, ch, cn, fw, fh, fn)
+	if cw >= fw || ch >= fh || cn >= fn {
+		t.Fatalf("the column's trend line icon is %dx%d with %d pixels inked, not smaller than the bar's %dx%d with %d", cw, ch, cn, fw, fh, fn)
 	}
 }
 
