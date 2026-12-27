@@ -442,11 +442,12 @@ func fillBetween(p *ui.Painter, x func(int) float32, y func(float64) float32, to
 	fillPieces(p, func(i int) float32 { return x(i + off) }, func(i int) float32 { return y(top[i]) }, func(i int) float32 { return y(bottom[i]) }, i0, i1, c)
 }
 
-// drawOverlays draws the indicators over the candles.
-func (a *application) drawOverlays(cv canvas) {
+// drawOverlays draws the indicators on the candles: those 视觉顺序 put
+// behind them, or the others.
+func (a *application) drawOverlays(cv canvas, behind bool) {
 	p, x, y, from, to := cv.p, cv.x, cv.y, cv.from, cv.to
 	a.overlays(func(ind *indicator, k *indKind, s *series) {
-		if k.key == "vpvr" {
+		if k.key == "vpvr" || ind.Behind != behind {
 			return
 		}
 		if k.script != nil {

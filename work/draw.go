@@ -1022,11 +1022,13 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			a.drawUnderlays(canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
 			a.drawLiqMap(p, plot, bars, xAt, v.spacing, y)
 			a.drawBehind(p, plot, dm, k)
+			overlays := canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true,
+				hx: r.X + hx, hy: r.Y + hy, over: over}
+			a.drawOverlays(overlays, true)
 			if !a.drawIntraday(p, plot, bars, v, from, to, y, k) {
 				a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
 			}
-			a.drawOverlays(canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true,
-				hx: r.X + hx, hy: r.Y + hy, over: over})
+			a.drawOverlays(overlays, false)
 			a.drawLiqProfile(p, plot, y, k)
 			a.drawLiqBubbles(p, plot, bars, from, to, xAt, y, k)
 			drawCompares(p, cmps, xAt, y, from, to)
@@ -1052,6 +1054,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 				}
 			}
 			a.drawDrawings(p, plot, dm, k)
+			a.drawLineBells(p, plot, dm, k)
 			if !retained {
 				a.drawDrawingInteraction(p, plot, dm, k, hx, hy, over)
 			}
