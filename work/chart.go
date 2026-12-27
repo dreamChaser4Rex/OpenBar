@@ -164,7 +164,7 @@ func barClose(t int64, iv interval) int64 {
 }
 
 const (
-	axisW      = 80 // the price axis on the right
+	axisW      = 64 // the price axis on the right
 	timeH      = 28 // the time axis at the bottom
 	minSpacing = 0.25
 	maxSpacing = 48

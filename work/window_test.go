@@ -7,6 +7,39 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestCompactChromeGeometry(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, false)
+	if axisW != 64 {
+		t.Fatalf("price pane width %d, want 64", axisW)
+	}
+	if tabBarHeight != 36 || titleBarHeight != 40 {
+		t.Fatalf("header heights tab=%d toolbar=%d, want 36 and 40", tabBarHeight, titleBarHeight)
+	}
+	gear, ok := tt.Find("图表设置")
+	if !ok {
+		t.Fatal("settings control missing")
+	}
+	if gear.Y >= tabBarHeight+titleBarHeight {
+		t.Fatalf("settings control starts at %v, outside the compact header ending at %d", gear.Y, tabBarHeight+titleBarHeight)
+	}
+}
+
+func TestDrawingToolsRailCompact(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, false)
+	cursor, ok := tt.Find("光标")
+	if !ok {
+		t.Fatal("drawing tools rail is missing the cursor tool")
+	}
+	if cursor.W != railBtn || cursor.H != railBtn {
+		t.Fatalf("cursor tool bounds are %.0fx%.0f, want %.0fx%.0f", cursor.W, cursor.H, float32(railBtn), float32(railBtn))
+	}
+	if got, want := chartLeft(a), float32(toolsW+panelGap); got != want {
+		t.Fatalf("chart starts at %v, want the drawing tools rail width %v plus gap %v", got, toolsW, panelGap)
+	}
+}
+
 // The column of drawing tools starts folded away, the chart taking its
 // room; 画图 by the market's name shows it and folds it again, kept in the
 // settings. Folded, the bar of favorites draws and the keys work.
