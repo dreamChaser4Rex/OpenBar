@@ -25,8 +25,8 @@ type tab struct {
 // unless the settings pick another, narrower as the strip fills, as a
 // browser's.
 const (
-	tabBarHeight = 40
-	tabHeight    = 34
+	tabBarHeight = 36
+	tabHeight    = 30
 	tabWidth     = 168
 	tabMinWidth  = 96
 	tabRound     = 8 // the tab shown's top corners, and the curves into the toolbar

@@ -351,7 +351,7 @@ func (a *application) lookPage(t *ui.Theme, k palette) {
 	})
 	row("语言", func() { a.dropdown("语言", languages, a.lang.chosen(), a.lang.choose) })
 	row("界面缩放", func() {
-		a.dropdown("界面缩放", zooms, strconv.FormatFloat(a.uiZoom(), 'f', -1, 64), func(v string) { st.Zoom, _ = strconv.ParseFloat(v, 64) }).
+		a.dropdown("界面缩放", zooms, strconv.FormatFloat(a.uiScale(), 'f', -1, 64), func(v string) { st.Zoom, _ = strconv.ParseFloat(v, 64) }).
 			Tooltip(lang.F("整个窗口的文字、图标和图表一起放大缩小；也可以按 %s 和 %s，%s 回到实际大小", keyZoomIn.keys[0], keyZoomOut.keys[0], keyZoomReset.keys[0]))
 	})
 	row("标签宽度", func() {

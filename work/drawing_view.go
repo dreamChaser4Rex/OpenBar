@@ -69,9 +69,11 @@ func (a *application) groupOf(kind string) (toolGroup, bool) {
 }
 
 const (
-	toolsW    = 52  // the column of tools on the left
-	toolBtn   = 38  // a button in it, the column whole in the window as it first opens
-	toolIcon  = 24  // its icon, drawn fine
+	toolsW    = 44  // the column of tools on the left
+	toolBtn   = 38  // a button in the floating favorites bar
+	toolIcon  = 24  // its icon
+	railBtn   = 34  // a button in the left drawing tools rail
+	railIcon  = 20  // its glyph
 	undoLimit = 100 // steps back the drawings remember
 )
 
@@ -671,7 +673,7 @@ func (a *application) groupButton(t *ui.Theme, k palette, g toolGroup) {
 	if slices.Contains(g.tools, *g.last) {
 		shown, _ = toolOf(*g.last)
 	}
-	ui.Box().Key(g.key+"-tools").Style(s.Width(toolBtn), s.Height(toolBtn), s.NoShrink(true)).Children(func() {
+	ui.Box().Key(g.key+"-tools").Style(s.Width(railBtn), s.Height(railBtn), s.NoShrink(true)).Children(func() {
 		a.toolWithStar(t, k, shown)
 		more := a.cornerMore(t, k, g.key+"-tools-more", g.more, g.tip, g.menu)
 		ui.Popover(more, a.popup(g.menu), func(panel ui.Element) {
@@ -770,7 +772,7 @@ func (a *application) magnetButton(t *ui.Theme, k palette) {
 		tip += "\n" + lang.T("吸附到指标：也吸到主图指标的值")
 	}
 	tip += "\n" + lang.T("按住 ⌘ / Ctrl 临时切换磁吸")
-	ui.Box().Key("magnet-tools").Style(s.Width(toolBtn), s.Height(toolBtn), s.NoShrink(true)).Children(func() {
+	ui.Box().Key("magnet-tools").Style(s.Width(railBtn), s.Height(railBtn), s.NoShrink(true)).Children(func() {
 		toolButton(t, k, "tool-magnet", "磁吸", icon, a.set.Magnet).Tooltip(tip).OnClick(func() {
 			a.set.Magnet = !a.set.Magnet
 			a.save()
@@ -816,7 +818,7 @@ func (a *application) magnetButton(t *ui.Theme, k palette) {
 
 func toolButton(t *ui.Theme, k palette, key, tip string, icon *ui.SVG, on bool) ui.Element {
 	tip = lang.T(tip)
-	b := ui.ButtonBase().Key(key).Style(s.Width(toolBtn), s.Height(toolBtn), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.Cursor(s.CursorPointer)).Label(tip).Tooltip(tip)
+	b := ui.ButtonBase().Key(key).Style(s.Width(railBtn), s.Height(railBtn), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.Cursor(s.CursorPointer)).Label(tip).Tooltip(tip)
 	col := t.Text
 	switch {
 	case on:
@@ -826,7 +828,7 @@ func toolButton(t *ui.Theme, k palette, key, tip string, icon *ui.SVG, on bool) 
 		b.Style(s.Hover(s.Background(k.hover)))
 	}
 	return b.Children(func() {
-		ui.Icon(fine(icon)).Style(s.Width(toolIcon), s.Height(toolIcon), s.TextColor(col))
+		ui.Icon(fine(icon)).Style(s.Width(railIcon), s.Height(railIcon), s.TextColor(col))
 	})
 }
 
