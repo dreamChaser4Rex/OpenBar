@@ -1431,7 +1431,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 	case "footprint":
 		a.drawFootprint(p, plot, k, bars, v, from, to, y, px, snap, candles)
 	case "tpo":
-		a.drawTPO(p, plot, k, bars, v, from, to, y, px)
+		a.drawTPO(p, plot, k, bars, v, from, to, y, px, bw)
 	default:
 		candles(from, to)
 	}

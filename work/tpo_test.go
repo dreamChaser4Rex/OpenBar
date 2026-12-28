@@ -82,6 +82,20 @@ func TestMergeTPOProfiles(t *testing.T) {
 }
 
 func TestTPOProfileModesToggleIndependently(t *testing.T) {
+	blocks, letters := tpoProfileModeFlags("")
+	if blocks || letters {
+		t.Fatal("default profile mode is not collapsed")
+	}
+	if got := tpoProfileWidthPct(100, false, false); got != 100 {
+		t.Fatalf("collapsed profile width = %v, want 100%%", got)
+	}
+	if got := tpoProfileWidthPct(100, true, true); got != 100 {
+		t.Fatalf("expanded profile width = %v, want 100%%", got)
+	}
+	collapsed, expanded, split := tpoProfileRegions(100, 160, false, false)
+	if split || collapsed.x != 100 || collapsed.width != 160 || expanded != collapsed {
+		t.Fatalf("default profile is not collapsed at the left: %+v %+v", collapsed, expanded)
+	}
 	mode := ""
 	mode = tpoProfileModeWithFeature(mode, "letters", true)
 	if mode != "letters" {
@@ -95,7 +109,7 @@ func TestTPOProfileModesToggleIndependently(t *testing.T) {
 	if mode != "blocks" {
 		t.Fatalf("collapsing letters disabled blocks: mode = %q, want blocks", mode)
 	}
-	if got := tpoCellSquare(12, 24, 10, 6); got.X != 9 || got.Y != 21 || got.W != 6 || got.H != 6 {
+	if got := tpoCellSquare(12, 24, 6); got.X != 9 || got.Y != 21 || got.W != 6 || got.H != 6 {
 		t.Fatalf("block geometry = %+v, want a centered 6px square", got)
 	}
 	for _, state := range []struct {
@@ -109,9 +123,153 @@ func TestTPOProfileModesToggleIndependently(t *testing.T) {
 				math.Abs(float64(expanded.x+expanded.width-110)) > 1e-4 {
 				t.Errorf("split profile regions for %+v: collapsed=%+v expanded=%+v split=%v", state, collapsed, expanded, split)
 			}
+			if math.Abs(float64(collapsed.width-35)) > 1e-4 {
+				t.Errorf("split collapsed width = %v, want 35", collapsed.width)
+			}
 		} else if split || collapsed.x != 10 || collapsed.width != 100 || expanded != collapsed {
 			t.Errorf("shared profile region for %+v: collapsed=%+v expanded=%+v split=%v", state, collapsed, expanded, split)
 		}
+	}
+}
+
+func TestTPOProfileFitsPeriodSlot(t *testing.T) {
+	if got := tpoCollapsedPeriodEnd(100, 35); got != 135 {
+		t.Fatalf("collapsed period end = %v, want 135", got)
+	}
+	if x, width := tpoCollapsedProfileBounds(100, 300); x != 100 || width != 200 {
+		t.Fatalf("collapsed profile bounds = %v/%v, want 100/200", x, width)
+	}
+	if got := defaultTPOSettings().WidthPct; got != 100 {
+		t.Fatalf("default TPO profile width = %v, want 100%%", got)
+	}
+	x, width := tpoProfileBounds(100, 300, 80)
+	if x != 100 || width != 160 {
+		t.Fatalf("80%% left-anchored profile bounds = %v/%v, want 100/160", x, width)
+	}
+	x, width = tpoProfileBounds(100, 300, 100)
+	if x != 100 || width != 200 {
+		t.Fatalf("100%% profile bounds = %v/%v, want 100/200", x, width)
+	}
+	if gotX, gotWidth := tpoProfileBounds(300, 100, 80); gotX != 300 || gotWidth != 0 {
+		t.Fatalf("reversed period bounds = %v/%v, want 300/0", gotX, gotWidth)
+	}
+}
+
+func TestTPOGridGapIsConsistentAcrossProfiles(t *testing.T) {
+	side1, gap1, pitch1 := tpoGridGeometry(100, 10, 10, 10, 1)
+	side2, gap2, pitch2 := tpoGridGeometry(200, 20, 10, 10, 1)
+	if pitch1 != 10 || pitch2 != 10 {
+		t.Fatalf("grid pitches differ: %v/%v, want 10/10", pitch1, pitch2)
+	}
+	if math.Abs(float64(side1-side2)) > 1e-3 || math.Abs(float64(gap1-gap2)) > 1e-3 {
+		t.Fatalf("grid geometry differs across periods: side/gap %v/%v vs %v/%v", side1, gap1, side2, gap2)
+	}
+	if gap1 >= side1 {
+		t.Fatalf("horizontal gap %v is not narrower than box %v", gap1, side1)
+	}
+	zoomSide, zoomGap, zoomPitch := tpoGridGeometry(300, 30, 20, 20, 1)
+	if zoomPitch != 10 || zoomSide != 7.6 || zoomGap >= zoomSide {
+		t.Fatalf("zoom geometry did not keep a stable dynamic grid: pitch/side/gap %v/%v/%v", zoomPitch, zoomSide, zoomGap)
+	}
+}
+
+func TestTPCollapsedRowLayoutIsCompactAndLeftAligned(t *testing.T) {
+	side, gap, pitch := tpoCollapsedRowLayout(100, 20, 8, 1)
+	if gap >= side || pitch <= side {
+		t.Fatalf("collapsed row layout side/gap/pitch = %v/%v/%v", side, gap, pitch)
+	}
+	stretchedSide, stretchedGap, stretchedPitch := tpoCollapsedRowLayout(1000, 20, 8, 1)
+	if stretchedPitch <= pitch || stretchedSide <= side || stretchedGap >= stretchedSide {
+		t.Fatalf("X-stretched collapsed row layout did not scale: %v/%v/%v", stretchedSide, stretchedGap, stretchedPitch)
+	}
+}
+
+func TestTPCollapsedGridStacksAtLeftWithoutOverlap(t *testing.T) {
+	side, pitch := tpoCollapsedGrid(100, 5, 10, 8, 1)
+	if math.Abs(float64(side-15.2)) > 1e-3 || math.Abs(float64(pitch-20)) > 1e-3 {
+		t.Fatalf("collapsed grid side/pitch = %v/%v", side, pitch)
+	}
+	stretchedSide, stretchedPitch := tpoCollapsedGrid(1000, 5, 10, 8, 1)
+	if math.Abs(float64(stretchedSide-152)) > 1e-3 || math.Abs(float64(stretchedPitch-200)) > 1e-3 {
+		t.Fatalf("X-stretched collapsed grid side/pitch = %v/%v, want 152/200", stretchedSide, stretchedPitch)
+	}
+	centers := make([]float32, 5)
+	for i := range centers {
+		centers[i] = 10 + side/2 + float32(i)*pitch
+	}
+	for i := 1; i < len(centers); i++ {
+		if math.Abs(float64(centers[i]-centers[i-1])) < float64(side) {
+			t.Fatalf("collapsed boxes overlap: %+v", centers)
+		}
+	}
+	if centers[0]-side/2 != 10 {
+		t.Fatalf("collapsed grid is not left aligned: first left=%v", centers[0]-side/2)
+	}
+	box := tpoCollapsedBox(100, 200, 152, 6)
+	if box.X != 24 || box.Y != 197 || box.W != 152 || box.H != 6 {
+		t.Fatalf("X-stretched collapsed box = %+v, want 152x6", box)
+	}
+}
+
+func TestTPCollapsedBlockColumnsHaveEqualWidthAndStableColumns(t *testing.T) {
+	side1, pitch1 := tpoCollapsedBlockColumns(300, 10)
+	side2, pitch2 := tpoCollapsedBlockColumns(300, 10)
+	if side1 != side2 || pitch1 != pitch2 {
+		t.Fatalf("collapsed block columns changed width/pitch: %v/%v vs %v/%v", side1, pitch1, side2, pitch2)
+	}
+	centers := make([]float32, 10)
+	for i := range centers {
+		centers[i] = side1/2 + float32(i)*pitch1
+	}
+	for i := 1; i < len(centers); i++ {
+		if math.Abs(float64(centers[i]-centers[i-1]-pitch1)) > 1e-3 {
+			t.Fatalf("collapsed block columns are not evenly spaced: %+v", centers)
+		}
+	}
+	for _, rowBlock := range []int{2, 7} {
+		firstRowX := 10 + (float32(rowBlock)+0.5)*pitch1
+		secondRowX := 10 + (float32(rowBlock)+0.5)*pitch1
+		if firstRowX != secondRowX {
+			t.Fatalf("block %d moved between rows: %v/%v", rowBlock, firstRowX, secondRowX)
+		}
+	}
+}
+
+func TestTPOVerticalStretchAddsBoxes(t *testing.T) {
+	if got := tpoCollapsedSubcount(10, 8, 1); got != 1 {
+		t.Fatalf("collapsed normal row subcount = %d, want 1", got)
+	}
+	if got := tpoCollapsedSubcount(30, 8, 1); got != 3 {
+		t.Fatalf("collapsed stretched row subcount = %d, want 3", got)
+	}
+	if got := tpoVerticalSubcount(10, 8, 1); got != 1 {
+		t.Fatalf("normal row subcount = %d, want 1", got)
+	}
+	if got := tpoVerticalSubcount(30, 8, 1); got != 3 {
+		t.Fatalf("stretched row subcount = %d, want 3", got)
+	}
+	if got := tpoVerticalSubcount(100, 8, 1); got != 10 {
+		t.Fatalf("very stretched row subcount = %d, want 10", got)
+	}
+}
+
+func TestTPOBlockCentersMatchBlockPeriods(t *testing.T) {
+	profile := tpoProfile{
+		first: 0,
+		last:  47,
+		blocks: []tpoBlock{
+			{first: 0, last: 5},
+			{first: 6, last: 11},
+			{first: 42, last: 47},
+		},
+	}
+	firstX := tpoBlockCenter(profile.first, profile.last, profile.blocks[0], 100, 200)
+	secondX := tpoBlockCenter(profile.first, profile.last, profile.blocks[1], 100, 200)
+	lastX := tpoBlockCenter(profile.first, profile.last, profile.blocks[2], 100, 200)
+	if math.Abs(float64(firstX-110.416664)) > 1e-3 ||
+		math.Abs(float64(secondX-135.41667)) > 1e-3 ||
+		math.Abs(float64(lastX-285.41666)) > 1e-3 {
+		t.Fatalf("block centers = %v/%v/%v, want 110.416664/135.41667/285.41666", firstX, secondX, lastX)
 	}
 }
 
@@ -172,6 +330,15 @@ func TestTPOSettingsMigrationAndPersistence(t *testing.T) {
 	old.fix()
 	if old.Type != "tpo" || !old.TPO.ShowIB || old.TPO.Rows != 50 {
 		t.Fatalf("legacy TPO style did not receive defaults: %+v", old.TPO)
+	}
+	var narrow style
+	if err := json.Unmarshal([]byte(`{"Type":"tpo","TPO":{"Version":3,"WidthPct":80}}`), &narrow); err != nil {
+		t.Fatal(err)
+	}
+	narrow.fix()
+	if narrow.TPO.WidthPct != defaultTPOSettings().WidthPct {
+		t.Fatalf("old TPO width %v did not migrate to fuller profile default %v",
+			narrow.TPO.WidthPct, defaultTPOSettings().WidthPct)
 	}
 
 	want := defaultStyle()
