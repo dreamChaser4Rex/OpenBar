@@ -278,7 +278,7 @@ func (a *application) exchangeMenu(t *ui.Theme, k palette, field ui.Element) {
 			shown = lang.T(v.label)
 		}
 	}
-	b := ui.ButtonBase().Key("exchange-menu").Style(mygostyle.Height(34), mygostyle.Padding(0, 12, 0, 14), mygostyle.NoShrink(true), mygostyle.Radius(17), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("选择交易所"))
+	b := ui.ButtonBase().Key("exchange-menu").Style(mygostyle.Height(34), mygostyle.Padding(mygostyle.Pad(0, 12, 0, 14).Logical()), mygostyle.NoShrink(true), mygostyle.Radius(17), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("选择交易所"))
 	b.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	open := ui.NewSignal(false)
 	ui.Watch(open.Get, func(value, _ bool) { a.exMenu = value })
@@ -362,7 +362,7 @@ func (a *application) pickRow(t *ui.Theme, k palette, sym string) {
 		label += "  " + tag
 	}
 	listed := market.IsListed(sym)
-	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(pickRowH), mygostyle.NoShrink(true), mygostyle.Padding(0, 22, 0, 28), mygostyle.Gap(16), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label)
+	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(pickRowH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 22, 0, 28).Logical()), mygostyle.Gap(16), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label)
 	selected := ui.NewMemo(func() bool { return a.qb.selected.Get() == sym })
 	row.AccessSelected(selected).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 		if selected.Get() {
@@ -486,7 +486,7 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
 			filters := modelValue(a, func() searchFilter { return a.filter("") })
 			var field ui.Element
-			ui.Row().Key("pick-field").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(70), mygostyle.NoShrink(true), mygostyle.Padding(22, 20, 12, 28), mygostyle.Gap(14), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Row().Key("pick-field").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(70), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(22, 20, 12, 28).Logical()), mygostyle.Gap(14), mygostyle.Align(mygostyle.Center)).Children(func() {
 				ui.Icon(searchIcon).Style(mygostyle.Width(22), mygostyle.Height(22), mygostyle.TextColor(t.TextMuted), mygostyle.NoShrink(true))
 				field = a.searchField(t, k, pickFont)
 				if first {
@@ -533,7 +533,7 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 							sym := cs.Symbol
 							name := a.compareDisplayName(sym)
 							col := modelValue(a, cs.color)
-							ui.Row().Key("cmp-pill-"+sym).Style(mygostyle.Height(26), mygostyle.Padding(0, 4, 0, 8), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(13), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
+							ui.Row().Key("cmp-pill-"+sym).Style(mygostyle.Height(26), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 8).Logical()), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(13), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
 								ui.Box().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(4), mygostyle.NoShrink(true), mygostyle.Background(col))
 								ui.Text(name).Style(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(t.Text), mygostyle.SingleLine(true))
 								x := ui.ButtonBase().Key("cmp-pill-del-"+sym).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(9), mygostyle.Cursor(mygostyle.CursorPointer)).

@@ -37,7 +37,7 @@ func (a *application) watchTable(t *ui.Theme, k palette, width func() float32, b
 		return l
 	})
 	if !band {
-		head := ui.Row().Key("columns-自选").Style(s.Width(s.Fill), s.Height(26), s.NoShrink(true), s.Padding(0, watchRemovePad, 0, 16), s.Align(s.Center)).ContextMenu(a.watchColsMenu)
+		head := ui.Row().Key("columns-自选").Style(s.Width(s.Fill), s.Height(26), s.NoShrink(true), s.Padding(s.Pad(0, watchRemovePad, 0, 16).Logical()), s.Align(s.Center)).ContextMenu(a.watchColsMenu)
 		sort := modelValue(a, func() sortBy { return a.set.WatchSort })
 		head.Children(func() {
 			a.watchSortButton(t, "sym", "自选", nil, sort)

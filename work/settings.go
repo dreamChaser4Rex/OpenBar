@@ -202,7 +202,8 @@ type settings struct {
 // oandaSettings are what OpenBar needs to ask OANDA: the token and the
 // account it belongs to, and whether that account is the live one.
 type oandaSettings struct {
-	Token   string `json:",omitempty"`
+	Token   string `json:",omitempty"` // in the vault where there is one, as TqPass is
+	TokenIn string `json:",omitempty"`
 	Account string `json:",omitempty"`
 	Live    bool   `json:",omitempty"`
 }
@@ -358,32 +359,47 @@ func appDir(base string) string {
 	return dir
 }
 
-// vault is the system's credential store, where the 快期 password and the
-// exchanges' keys are kept; nil, as in the tests, keeps them in their files,
+// vault is the system's credential store, where the settings' secrets
+// (vaulted) and the exchanges' keys are kept; nil, as in the tests, keeps them in their files,
 // which only the user can read. main sets it.
 var vault secret.Store
 
-const tqPassKey = "tq-pass"
+// vaultedSecret is one of the settings' secrets: its key in the vault, the
+// field it is in, and the one that names the vault, the secret's blank, where
+// the file leaves it there.
+type vaultedSecret struct {
+	key        string
+	secret, in *string
+}
+
+func (s *settings) vaulted() []vaultedSecret {
+	return []vaultedSecret{
+		{"tq-pass", &s.TqPass, &s.TqPassIn},
+		{"proxy-pass", &s.Proxy.Pass, &s.Proxy.PassIn},
+		{"oanda-token", &s.Oanda.Token, &s.Oanda.TokenIn},
+		{"twelve-key", &s.TwelveData.Key, &s.TwelveData.KeyIn},
+	}
+}
 
 // loadSettings reads the file; what is missing or damaged keeps its default.
-// The 快期 password comes from the vault, and a file from before the vault
-// has its password moved there, and out of the file, as it is read.
+// The secrets come from the vault, and a file from before the vault had them
+// has them moved there, and out of the file, as it is read.
 func loadSettings(file string) settings {
 	data, _ := os.ReadFile(file)
 	s := parseSettings(data)
-	switch {
-	case vault == nil:
-	case s.TqPassIn != "":
-		if pass, err := vault.Get(tqPassKey); err == nil {
-			s.TqPass, s.TqPassIn = pass, ""
-		}
-	case s.TqPass != "":
-		saveSettings(file, s)
+	if vault == nil {
+		return s
 	}
-	if vault != nil && s.Proxy.PassIn != "" {
-		if pass, err := vault.Get(proxyPassKey); err == nil {
-			s.Proxy.Pass, s.Proxy.PassIn = pass, ""
+	plain := false
+	for _, v := range s.vaulted() {
+		if *v.in == "" {
+			plain = plain || *v.secret != ""
+		} else if secret, err := vault.Get(v.key); err == nil {
+			*v.secret, *v.in = secret, ""
 		}
+	}
+	if plain {
+		saveSettings(file, s)
 	}
 	return s
 }
@@ -499,7 +515,7 @@ var settingsJSON = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 // an antivirus or a synced folder can hold the file a moment, failing the
 // rename: it is tried a few more times, 150ms in all. The file and its
 // folder are the user's alone (0600, 0700), whatever they were before, and
-// the 快期 password goes into the vault when there is one.
+// the secrets go into the vault when there is one.
 func saveSettings(file string, s settings) error {
 	if file == "" {
 		return nil
@@ -512,23 +528,17 @@ func saveSettings(file string, s settings) error {
 		return err
 	}
 	saved := savedSettings{settings: s}
-	switch {
-	case vault == nil:
-	case s.TqPass != "":
-		if vault.Set(tqPassKey, s.TqPass) == nil {
-			saved.TqPass, saved.TqPassIn = "", vault.BackendName()
+	if vault != nil {
+		for _, v := range saved.vaulted() {
+			switch {
+			case *v.secret != "":
+				if vault.Set(v.key, *v.secret) == nil {
+					*v.secret, *v.in = "", vault.BackendName()
+				}
+			case *v.in == "":
+				vault.Delete(v.key)
+			}
 		}
-	case s.TqPassIn == "":
-		vault.Delete(tqPassKey)
-	}
-	switch {
-	case vault == nil:
-	case s.Proxy.Pass != "":
-		if vault.Set(proxyPassKey, s.Proxy.Pass) == nil {
-			saved.Proxy.Pass, saved.Proxy.PassIn = "", vault.BackendName()
-		}
-	case s.Proxy.PassIn == "":
-		vault.Delete(proxyPassKey)
 	}
 	if len(s.Charts) > 0 {
 		cs := s.Charts[min(max(s.Active, 0), len(s.Charts)-1)]

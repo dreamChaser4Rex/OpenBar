@@ -1225,7 +1225,7 @@ func (a *application) alertList(t *ui.Theme, k palette, f *alertForm) {
 // pausing or resuming it and deleting it.
 func (a *application) alertRow(t *ui.Theme, k palette, al priceAlert) {
 	id := strconv.FormatInt(al.ID, 10)
-	ui.Row().Key("alert-"+id).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(float32(48+19*len(al.And.list()))), mygostyle.NoShrink(true), mygostyle.Padding(0, 12, 0, 20), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line.Alpha(0.6)), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
+	ui.Row().Key("alert-"+id).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(float32(48+19*len(al.And.list()))), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 12, 0, 20).Logical()), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line.Alpha(0.6)), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
 		name := ui.Row().Key("alert-sym-"+id).Style(mygostyle.Width(150), mygostyle.NoShrink(true), mygostyle.Height(32), mygostyle.Padding(0, 4, 0, 4), mygostyle.Gap(8), mygostyle.Radius(4), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("在图表上显示%s", cmp.Or(a.alertName(al.Symbol), alertListName(al.List))))
 		name.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 		name.Children(func() {

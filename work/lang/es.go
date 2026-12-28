@@ -314,6 +314,8 @@ var es = map[string]string{
 	"锚定 VWAP":   "VWAP anclado",
 	"固定范围成交量分布": "Perfil de volumen de rango fijo",
 	"价格区间":      "Rango de precios",
+	"日期区间":      "Rango de fechas",
+	"日期和价格区间":   "Rango de fechas y precios",
 	"空头盈亏比":     "Posición corta",
 	"向上箭头":      "Flecha arriba",
 	"向下箭头":      "Flecha abajo",

@@ -56,7 +56,7 @@ func (a *application) bottomBar(t *ui.Theme, k palette) {
 	if !a.set.DrawTools {
 		pad += toolsFoldW
 	}
-	row := ui.Row().Key("bottom-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(bottomBarH), mygostyle.NoShrink(true), mygostyle.Padding(0, 6, 0, pad), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0))
+	row := ui.Row().Key("bottom-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(bottomBarH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 6, 0, pad).Logical()), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0))
 	zone := ui.NewSignal(a.set.Chart.Zone)
 	clockWidth := ui.NewMemo(func() float32 {
 		zone.Get()
@@ -64,7 +64,7 @@ func (a *application) bottomBar(t *ui.Theme, k palette) {
 	})
 	row.Children(func() {
 		if !a.set.DrawTools {
-			a.toolsToggle(t, k).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Width(toolsFoldW))
+			a.toolsToggle(t, k).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.InsetStart(0), mygostyle.Top(0), mygostyle.Width(toolsFoldW))
 		}
 		used := pad + 6 + 15 + 28
 		for _, preset := range rangePresets {

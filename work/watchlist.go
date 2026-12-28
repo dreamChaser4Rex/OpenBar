@@ -625,7 +625,10 @@ func (a *application) stepWatch(by int) {
 // sectionDrag is a section's heading being dragged to another place.
 type sectionDrag struct{ key string }
 
-var chevronIcon = svg("<path d='m6 3.5 4.5 4.5-4.5 4.5'/>")
+var (
+	chevronIcon     = svg("<path d='m6 3.5 4.5 4.5-4.5 4.5'/>")
+	chevronLeftIcon = svg("<path d='M10 3.5 5.5 8l4.5 4.5'/>")
+)
 
 // watchlistRows shows the watchlist in its sections, the markets of each
 // in cols columns, a heading across them; in one column a market is
@@ -665,7 +668,7 @@ func (a *application) watchlistRows(t *ui.Theme, k palette, cols int, nums []sho
 			grid := ui.ScrollView().Key("watch-grid").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0))
 			unwatch(grid)
 			grid.Children(func() {
-				ui.Box().Style(mygostyle.Columns(mygostyle.Repeat(cols, mygostyle.Fr(1))), mygostyle.GapX(16), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 8, 8, 0)).Children(func() {
+				ui.Box().Style(mygostyle.Columns(mygostyle.Repeat(cols, mygostyle.Fr(1))), mygostyle.GapX(16), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(0, 8, 8, 0).Logical())).Children(func() {
 					ui.For(rows.Get, key, func(r watchRow) {
 						if r.sym == "" {
 							ui.Box().Key("watch-heading-" + r.sec.key).Style(mygostyle.ColumnSpan(-1)).Children(func() { row(r) })
@@ -766,7 +769,7 @@ func (a *application) sectionHeading(t *ui.Theme, k palette, r watchRow) {
 	}).Children(func() {
 		angle := func() float32 {
 			if folded() {
-				return 0
+				return alongAngle(0)
 			}
 			return 90
 		}
@@ -831,7 +834,11 @@ func (a *application) watchBar(t *ui.Theme, k palette) {
 		})
 		barButton("watch-columns", lang.T("自选列表的列"), lang.T("选择显示的列"), columnsIcon).Menu(a.watchColsMenu)
 		if a.set.Chart.Watchlist == "" { // the band's sits on its top edge
-			barButton("watch-fold", lang.T("折叠自选列表"), lang.T("折叠自选列表"), chevronIcon).OnClick(func() { a.foldWatch(true) })
+			fold := chevronIcon
+			if lang.RightToLeft() {
+				fold = chevronLeftIcon
+			}
+			barButton("watch-fold", lang.T("折叠自选列表"), lang.T("折叠自选列表"), fold).OnClick(func() { a.foldWatch(true) })
 		}
 	})
 	edit := modelValue(a, func() [2]string { return [2]string{a.naming.what, a.naming.old} })
@@ -996,7 +1003,7 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 			}
 			return detailHeight() < least || room() < least
 		}), mygostyle.NoShrink(true), mygostyle.BorderColor(k.line), mygostyle.Overflow(mygostyle.ClipY), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
-			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(44), mygostyle.NoShrink(true), mygostyle.Padding(0, 8, 0, 14), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(44), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 8, 0, 14).Logical()), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
 				a.symIcon(a.symbol, 26)
 				ui.RichText(func() {
 					ui.Text(base).Style(mygostyle.FontSize(16), mygostyle.FontWeight(700), mygostyle.TextColor(k.text))
@@ -1063,7 +1070,7 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 								ui.Text(func() string {
 									d := data.Get()
 									return a.signedPrice(m.symbol, d.last-d.from) + fmt.Sprintf("  %+.2f%%", change()*100)
-								}).Style(mygostyle.FontSize(13.5), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(func() mygostyle.Color { return k.move(change()) }), mygostyle.SingleLine(true), mygostyle.NoShrink(true), mygostyle.Margin(0, 0, 4, 4))
+								}).Style(mygostyle.FontSize(13.5), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(func() mygostyle.Color { return k.move(change()) }), mygostyle.SingleLine(true), mygostyle.NoShrink(true), mygostyle.Margin(mygostyle.Pad(0, 0, 4, 4).Logical()))
 							})
 						}, func() {
 							ui.Text("—").Style(mygostyle.FontSize(26), mygostyle.FontWeight(700), mygostyle.TextColor(t.TextMuted))
@@ -1132,7 +1139,7 @@ func (a *application) detailStats(from float64, moved bool) (out [][2]string) {
 	sym := a.symbol
 	if market.IsPerp(sym) && a.fundingOf == sym {
 		out = append(out, [2]string{lang.T("标记价格"), a.commaPrice(sym, a.funding.Mark)},
-			[2]string{lang.T("资金费率"), fmt.Sprintf("%+.4f%%", a.funding.Rate*100)})
+			[2]string{lang.T("资金费率"), lang.Signed(fmt.Sprintf("%+.4f%%", a.funding.Rate*100))})
 	}
 	if moved && from > 0 {
 		name := "今日开盘"

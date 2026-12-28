@@ -1245,7 +1245,7 @@ func (a *application) tradeConfigView(t *ui.Theme, k palette) {
 					tradeSegments(t, k, "trade-site", sites, s.Config.Site, s.Busy, a.chooseTradingSite)
 				})
 				if s.Config.Site == trading.SiteEU {
-					ui.Text(lang.T("欧洲站的账户和 API 密钥是单独的，只有现货，交易对以 USDC、EUR 或 PLN 计价，没有 USDT。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 0, 0, 108))
+					ui.Text(lang.T("欧洲站的账户和 API 密钥是单独的，只有现货，交易对以 USDC、EUR 或 PLN 计价，没有 USDT。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(mygostyle.Pad(0, 0, 0, 108).Logical()))
 				}
 			}
 			tradeField(t, "市场", func() {
@@ -1276,7 +1276,7 @@ func (a *application) tradeConfigView(t *ui.Theme, k palette) {
 						a.chooseTradingAccountMode(mode)
 					})
 				})
-				ui.Text(lang.T("选择与 Bitget API Key 所属账户一致的账户类型，两类账户的密钥分别保存。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 0, 0, 108))
+				ui.Text(lang.T("选择与 Bitget API Key 所属账户一致的账户类型，两类账户的密钥分别保存。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(mygostyle.Pad(0, 0, 0, 108).Logical()))
 			}
 
 			ui.Box().Style(mygostyle.Height(8))
@@ -1313,7 +1313,7 @@ func (a *application) tradeConfigView(t *ui.Theme, k palette) {
 				})
 			}
 			if label, url := apiApplyLink(s.Config); url != "" {
-				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(5), mygostyle.Align(mygostyle.Center), mygostyle.Padding(4, 0, 0, 108)).Children(func() {
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(5), mygostyle.Align(mygostyle.Center), mygostyle.Padding(mygostyle.Pad(4, 0, 0, 108).Logical())).Children(func() {
 					ui.Text(lang.T("还没有 API Key？")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
 					ui.Link(lang.T("申请 API")+" · "+lang.T(label), url)
 				})
@@ -1614,7 +1614,7 @@ func (a *application) tradeQueryView(t *ui.Theme, k palette) {
 					cell(8, func() { tradeCellText(o.Status, t.TextMuted) })
 					cell(9, func() {
 						if v, ok := pnlByOrder[o.ID]; ok && v != 0 {
-							tradeCellText(fmt.Sprintf("%+.6g", v), k.move(v))
+							tradeCellText(lang.Signed(fmt.Sprintf("%+.6g", v)), k.move(v))
 						} else {
 							tradeCellText("—", t.TextMuted)
 						}
@@ -1914,7 +1914,7 @@ func (a *application) tradeOrderView(t *ui.Theme, k palette) {
 			})
 		}
 		if s.Config.Market == trading.Spot && s.Kind == "market" && s.Side == "buy" && s.Config.Exchange == trading.Bitget {
-			ui.Text(lang.T("Bitget 现货市价买入按行情价自动换算为计价币金额提交。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.amber), mygostyle.Padding(0, 0, 0, 108))
+			ui.Text(lang.T("Bitget 现货市价买入按行情价自动换算为计价币金额提交。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.amber), mygostyle.Padding(mygostyle.Pad(0, 0, 0, 108).Logical()))
 		}
 		if s.Config.Market == trading.Perpetual && !exness {
 			tradeField(t, "保证金模式", func() {
@@ -1931,9 +1931,9 @@ func (a *application) tradeOrderView(t *ui.Theme, k palette) {
 					a.publishUI()
 				})
 			})
-			ui.Text(lang.T("保证金及持仓模式须与交易所账户设置一致；此处不会修改账户模式。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 0, 0, 108))
+			ui.Text(lang.T("保证金及持仓模式须与交易所账户设置一致；此处不会修改账户模式。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(mygostyle.Pad(0, 0, 0, 108).Logical()))
 		}
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(12), mygostyle.Padding(8, 0, 0, 108), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(12), mygostyle.Padding(mygostyle.Pad(8, 0, 0, 108).Logical()), mygostyle.Align(mygostyle.Center)).Children(func() {
 			ui.PrimaryButton(lang.T("核对委托")).Key("trade-review").Disabled(modelValue(a, func() bool { return !s.Enabled || s.Busy })).OnClick(func() {
 				r, displayAmount, displayUnit, err := a.tradeOrderRequest()
 				if err != nil {

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -76,7 +77,7 @@ type syncOffer struct {
 func machineOwn(s, from settings) settings {
 	s.TqUser, s.TqPass, s.TqPassIn = from.TqUser, from.TqPass, from.TqPassIn
 	s.Oanda, s.Proxy = from.Oanda, from.Proxy
-	s.TwelveData.Key = from.TwelveData.Key
+	s.TwelveData.Key, s.TwelveData.KeyIn = from.TwelveData.Key, from.TwelveData.KeyIn
 	s.LocalAPI, s.LocalAPIPort = from.LocalAPI, from.LocalAPIPort
 	s.LocalAPIKey, s.AIScripts = from.LocalAPIKey, from.AIScripts
 	s.SyncDir, s.SyncAt = from.SyncDir, from.SyncAt
@@ -86,11 +87,40 @@ func machineOwn(s, from settings) settings {
 }
 
 // bundle is the setup as it is, saved at saved, and the sum of what it
-// holds, whenever saved.
+// holds, whenever saved. It leaves this machine, so its alerts have no
+// webhooks: the address alone lets anyone post to a Discord or Slack. One
+// that had nothing else to tell by shows a toast instead.
 func (a *application) bundle(saved time.Time) ([]byte, [32]byte, error) {
+	s := a.current()
+	s.Alerts = slices.Clone(s.Alerts)
+	for i := range s.Alerts {
+		al := &s.Alerts[i]
+		if hookOnly(*al) {
+			al.NoToast = false
+		}
+		al.Webhook, al.WebhookErr = "", ""
+	}
+	return a.bundleOf(s, saved)
+}
+
+func hookOnly(al priceAlert) bool { return al.Webhook != "" && al.NoToast && al.NoDesktop }
+
+// keepWebhooks gives alerts of a bundle that came without their webhooks the
+// ones own, this machine's, have.
+func keepWebhooks(alerts, own []priceAlert) {
+	for i := range alerts {
+		al := &alerts[i]
+		if j := slices.IndexFunc(own, func(o priceAlert) bool { return o.ID == al.ID && o.Symbol == al.Symbol }); j >= 0 && al.Webhook == "" {
+			al.Webhook = own[j].Webhook
+			al.NoToast = al.NoToast || al.NoDesktop && hookOnly(own[j])
+		}
+	}
+}
+
+func (a *application) bundleOf(s settings, saved time.Time) ([]byte, [32]byte, error) {
 	b := configBundle{App: bundleApp, Version: bundleVersion}
 	var err error
-	if b.Settings, err = json.Marshal(machineOwn(a.current(), settings{})); err != nil {
+	if b.Settings, err = json.Marshal(machineOwn(s, settings{})); err != nil {
 		return nil, [32]byte{}, err
 	}
 	if dir := a.indicatorsDir(); dir != "" {
@@ -152,6 +182,7 @@ func (a *application) takeBundle(b configBundle, s settings) error {
 	for _, c := range a.allCells() { // the tabs not shown keep their feeds too
 		a.on(c, a.park)
 	}
+	keepWebhooks(s.Alerts, a.set.Alerts)
 	a.set = machineOwn(s, a.set)
 	a.twelve.Key = a.set.TwelveData.key() // this machine's key, used as the bundle prefers
 	// A bundle holds the one chart area: its charts are the one tab.
@@ -240,14 +271,15 @@ func (a *application) replaceSetup(b configBundle, s settings) error {
 }
 
 // backup writes the setup as it is beside the settings file, before
-// another's replaces it, and returns where; "" when it could not.
+// another's replaces it, and returns where; "" when it could not. It stays on
+// this machine, for its user alone, so its alerts keep their webhooks.
 func (a *application) backup() string {
 	if a.file == "" {
 		return ""
 	}
 	path := filepath.Join(filepath.Dir(a.file), "OpenBar-backup.json")
-	data, _, err := a.bundle(time.Now().UTC())
-	if err != nil || writeAtomic(path, data, 0o644) != nil {
+	data, _, err := a.bundleOf(a.current(), time.Now().UTC())
+	if err != nil || writeAtomic(path, data, 0o600) != nil {
 		return ""
 	}
 	return path

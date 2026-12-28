@@ -360,7 +360,8 @@ func (a *application) tabBar(t *ui.Theme, k palette, bar ui.TitleBar) {
 	if bar.Left > 0 {             // past the traffic lights by the room between two of them
 		left = bar.Left + 10
 	}
-	ui.Row().Key("tab-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(max(bar.Height, tabBarHeight)), mygostyle.NoShrink(true), mygostyle.Padding(0, bar.Right, 0, left), mygostyle.Align(mygostyle.End), mygostyle.Background(k.strip)).Children(func() {
+	// Left to right in every language, as the window's own buttons.
+	ui.Row().Key("tab-bar").Direction(ui.LeftToRight).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(max(bar.Height, tabBarHeight)), mygostyle.NoShrink(true), mygostyle.Padding(0, bar.Right, 0, left), mygostyle.Align(mygostyle.End), mygostyle.Background(k.strip)).Children(func() {
 		lit := ui.NewSignal(false) // the tab before is shown or hovered: no line between
 		for i := range a.tabs {
 			lit = a.tabButton(t, k, i, lit)
@@ -476,7 +477,7 @@ func (a *application) tabButton(t *ui.Theme, k palette, i int, afterLit *ui.Sign
 		}
 		// The tab's room above the foot the tab shown gives the toolbar: the
 		// same for every tab, so the text does not move as it is shown.
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(tabHeight-4), mygostyle.Padding(0, 4, 0, 12), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(tabHeight-4), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 12).Logical()), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 			if sym == "" {
 				layoutIcon(root, t.TextMuted)
 			} else {
@@ -571,7 +572,7 @@ func (a *application) tabText(t *ui.Theme, k palette, i int, sym string) {
 // after that answer.
 func (a *application) tabAddButton(t *ui.Theme, k palette) {
 	// Level with the tabs' text, on the room above the tab shown's foot.
-	b := ui.ButtonBase().Key("tab-add").Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Margin(0, 0, 4+(tabHeight-4-28)/2, 6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("新建标签")).Tooltip(a.tip(lang.T("新建标签"), cmdNewTab))
+	b := ui.ButtonBase().Key("tab-add").Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Margin(mygostyle.Pad(0, 0, 4+(tabHeight-4-28)/2, 6).Logical()), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("新建标签")).Tooltip(a.tip(lang.T("新建标签"), cmdNewTab))
 	open := a.popup(&a.tabMenu)
 	b.Style(popupButtonStyle(k, open.Get))
 	b.Children(func() {

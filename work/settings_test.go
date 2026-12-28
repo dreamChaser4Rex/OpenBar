@@ -582,9 +582,11 @@ func TestConfigBundleExportImport(t *testing.T) {
 	if b.dialog {
 		t.Fatal("the settings dialog stayed open over the setup it no longer shows")
 	}
+	alert := a.set.Alerts[0] // its webhook stays behind, a toast in its place
+	alert.Webhook, alert.WebhookErr, alert.NoToast = "", "", false
 	if !slices.Equal(b.set.Watch, a.set.Watch) || len(b.set.WatchDecks) != 1 || b.set.WatchDecks[0].Groups[0].Symbols[0] != "ETHUSDT" ||
 		len(b.set.Workspaces) != 1 || len(b.set.Templates) != 1 || len(b.set.Drawings["BTCUSDT"]) != 1 ||
-		len(b.set.Alerts) != 1 || b.set.Alerts[0] != a.set.Alerts[0] || b.set.Notes["BTCUSDT"][0].Text != "等回踩" {
+		len(b.set.Alerts) != 1 || b.set.Alerts[0] != alert || b.set.Notes["BTCUSDT"][0].Text != "等回踩" {
 		t.Fatalf("imported %+v", b.set)
 	}
 	if b.set.TqUser != "b-user" || b.set.TqPass != "b-secret" || b.set.LocalAPI {

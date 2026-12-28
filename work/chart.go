@@ -442,9 +442,9 @@ func formatPrice(p float64, d int) string { return strconv.FormatFloat(p, 'f', d
 
 func formatSigned(v float64, d int) string {
 	if v < 0 {
-		return "-" + formatPrice(-v, d)
+		return lang.Signed("-" + formatPrice(-v, d))
 	}
-	return "+" + formatPrice(v, d)
+	return lang.Signed("+" + formatPrice(v, d))
 }
 
 // formatVolume is a volume in a few characters: 1.25M, 340. A delta's

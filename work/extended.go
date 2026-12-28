@@ -144,7 +144,7 @@ func (a *application) extCell(t *ui.Theme, k palette, sym string, w float32) {
 			if !has() {
 				return "—"
 			}
-			return fmt.Sprintf("%+.2f%%", q.Get().Change()*100)
+			return lang.Signed(fmt.Sprintf("%+.2f%%", q.Get().Change()*100))
 		}).Style(mygostyle.FontSize(13), mygostyle.FontFeatures("tnum"), mygostyle.SingleLine(true), mygostyle.TextColor(func() mygostyle.Color {
 			if !has() {
 				return t.TextMuted

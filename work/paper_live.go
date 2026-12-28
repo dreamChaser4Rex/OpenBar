@@ -488,7 +488,7 @@ func (a *application) paperOrdersMenu(t *ui.Theme, k palette) {
 	acct := &a.set.Paper.Acct
 	ui.Column().Style(mygostyle.Width(240), mygostyle.Padding(4), mygostyle.Gap(2)).Children(func() {
 		for _, o := range acct.Orders {
-			ui.Row().Key(fmt.Sprintf("paper-order-%d", o.ID)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(0, 4, 0, 10), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Row().Key(fmt.Sprintf("paper-order-%d", o.ID)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 10).Logical()), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 				text := orderText(o.Kind, o.Side) + "  " + a.commaPrice(o.Symbol, o.Price)
 				if o.Symbol != a.symbol {
 					base, _ := a.names(o.Symbol)

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 )
 
 // says are the functions that say an argument in the language shown, by its
@@ -95,16 +96,44 @@ func TestEnglishForEveryText(t *testing.T) {
 
 // Spanish has words of OpenBar's only, taking the same arguments. -v lists
 // those it lacks.
-func TestSpanish(t *testing.T) {
+func TestSpanish(t *testing.T) { testWords(t, "Spanish", es) }
+
+// Arabic too; and its words start with one of Arabic, which has the line read
+// from the right: not with API or VWAP.
+func TestArabic(t *testing.T) {
+	testWords(t, "Arabic", ar)
+	for s, w := range ar {
+		i := strings.IndexFunc(w, unicode.IsLetter)
+		if r, _ := utf8.DecodeRuneInString(w[max(i, 0):]); i >= 0 && w[0] != '%' && !unicode.Is(unicode.Arabic, r) {
+			t.Errorf("%q: %q starts from the left", s, w)
+		}
+	}
+}
+
+func testWords(t *testing.T, name string, words map[string]string) {
 	verbs := regexp.MustCompile(`%[-+# 0]*[0-9.*]*[a-zA-Z%]`)
-	for s, w := range es {
+	for s, w := range words {
 		if e, ok := en[s]; !ok || !slices.Equal(sortedVerbs(verbs, e), sortedVerbs(verbs, w)) {
-			t.Errorf("%q: %q in Spanish, %q in English", s, w, e)
+			t.Errorf("%q: %q in %s, %q in English", s, w, name, e)
 		}
 	}
 	for _, s := range slices.Sorted(maps.Keys(en)) {
-		if _, ok := es[s]; !ok && !t.Failed() {
+		if _, ok := words[s]; !ok && !t.Failed() {
 			t.Logf("missing: %q: %q", s, en[s])
+		}
+	}
+}
+
+// A number keeps its sign before it in a text read from the right.
+func TestSignedNumbers(t *testing.T) {
+	defer Set("")
+	for _, c := range []struct{ tag, signed, bars string }{
+		{"en", "-1.5%", "-20 bars · 3h"},
+		{"ar", "\u200e-1.5%", "\u200f\u200e-20 شموع · \u200e3h"},
+	} {
+		Set(c.tag)
+		if s, b := Signed("-1.5%"), F("%d 根K线 · %s", -20, "3h"); s != c.signed || b != c.bars {
+			t.Errorf("%s: %q and %q, want %q and %q", c.tag, s, b, c.signed, c.bars)
 		}
 	}
 }
@@ -132,7 +161,7 @@ func TestSet(t *testing.T) {
 	for _, c := range []struct {
 		tag  string
 		want string
-	}{{"zh-Hans", "zh"}, {"zh-Hant", "zh"}, {"en", "en"}, {"", "zh"}, {"es", "es"}, {"es-MX", "es"}, {"de", "en"}} {
+	}{{"zh-Hans", "zh"}, {"zh-Hant", "zh"}, {"en", "en"}, {"", "zh"}, {"es", "es"}, {"es-MX", "es"}, {"ar", "ar"}, {"ar-SA", "ar"}, {"de", "en"}} {
 		Set(c.tag)
 		if Shown() != c.want {
 			t.Errorf("Set(%q) shows %s, want %s", c.tag, Shown(), c.want)

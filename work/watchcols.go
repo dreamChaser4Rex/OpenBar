@@ -136,7 +136,7 @@ func (a *application) colGrip(k palette, col shownCol) {
 				if w == 0 {
 					w = float64(watchColumns[i].w)
 				}
-				prefs[i].W = min(max(w-float64(dx), colMinW), colMaxW)
+				prefs[i].W = min(max(w-float64(alongText(dx)), colMinW), colMaxW)
 			}
 		}
 		a.set.WatchCols = prefs[:]

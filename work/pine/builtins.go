@@ -1027,13 +1027,13 @@ func init() {
 			if err := need(x, a, []string{"time"}, "time"); err != nil {
 				return cx{}, err
 			}
-			part := f
+			part, zone := f, zoneArg(a[1])
 			return numX(func(m *Machine) float64 {
 				t := a[0].f(m)
 				if math.IsNaN(t) {
 					return nan
 				}
-				return timePart(time.UnixMilli(int64(t)).In(m.env.Loc), part)
+				return timePart(time.UnixMilli(int64(t)).In(zone(m)), part)
 			}), nil
 		}}
 	}
@@ -1329,23 +1329,12 @@ func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, erro
 		if given(a[1]) && a[1].k == kStr {
 			sessFn = a[1].s
 		}
-		var tzFn func(*Machine) string
-		if given(a[2]) && a[2].k == kStr {
-			tzFn = a[2].s
-		}
+		zone := zoneArg(a[2])
 		return numX(func(m *Machine) float64 {
 			bt := m.bars[m.i].T
 			if sessFn != nil {
-				if sess := strings.TrimSpace(sessFn(m)); sess != "" {
-					loc := m.env.Loc
-					if tzFn != nil {
-						if tz, err := time.LoadLocation(tzFn(m)); err == nil {
-							loc = tz
-						}
-					}
-					if !inSession(time.UnixMilli(bt).In(loc), sess) {
-						return nan
-					}
+				if sess := strings.TrimSpace(sessFn(m)); sess != "" && !inSession(time.UnixMilli(bt).In(zone(m)), sess) {
+					return nan
 				}
 			}
 			tf := ""
@@ -1364,6 +1353,21 @@ func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, erro
 	}
 }
 
+// zoneArg is the zone a function's timezone argument names, the exchange's
+// where there is none or its name is not a zone's.
+func zoneArg(a cx) func(*Machine) *time.Location {
+	return func(m *Machine) *time.Location {
+		if given(a) && a.k == kStr {
+			if loc, ok := formatTimeLocation(strings.TrimSpace(a.s(m))); ok {
+				return loc
+			}
+		}
+		return m.env.Loc
+	}
+}
+
+// inSession is whether at is in the session spec, as "0930-1600:23456". One
+// that ends when it starts, as "0000-0000", goes round the clock.
 func inSession(at time.Time, spec string) bool {
 	hours, days, hasDays := strings.Cut(spec, ":")
 	if hasDays && days != "" && !strings.ContainsRune(days, rune('0'+int(at.Weekday())+1)) {
@@ -1380,7 +1384,7 @@ func inSession(at time.Time, spec string) bool {
 		if err1 != nil || err2 != nil {
 			return true
 		}
-		if s <= e && cur >= s && cur < e || s > e && (cur >= s || cur < e) {
+		if s == e || s < e && cur >= s && cur < e || s > e && (cur >= s || cur < e) {
 			return true
 		}
 	}
