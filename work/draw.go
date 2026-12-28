@@ -797,7 +797,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	if !sc.manual || sc.hi <= sc.lo { // scaling itself, or held but not yet at any prices
 		sc.lo, sc.hi = priceRange(bars[from : to+1])
 		if !st.PriceOnly {
-			sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
+			sc.lo, sc.hi = a.overlayRange(from, v.edge(plot.W, n), sc.lo, sc.hi, ax.log)
 		}
 		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 		sc.lo, sc.hi = a.intradayScale(bars, from, to, sc.lo, sc.hi)
@@ -1089,7 +1089,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	}
 	scales := make([]paneScale, len(panes))
 	for i, pn := range panes {
-		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, to, k, bw, px, bottom, mid)
+		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, to, v.edge(plot.W, n), k, bw, px, bottom, mid)
 		if !retained {
 			a.drawInteraction(p, r, scales[i].m, k, hx, hy, over)
 		}
