@@ -36,6 +36,7 @@ var shippedScripts = []struct{ file, category, alias string }{
 	{"dmi", "趋势", "ADX 趋向 Directional Movement Index"},
 	{"aroon", "趋势", "阿隆 Aroon"},
 	{"pivots", "趋势", "枢轴 高低点 拐点 Pivots High Low HL"},
+	{"trendlines", "趋势", "趋势线 自动 分形 Trendlines Auto Trendline Fractals"},
 	{"stochrsi", "震荡", "随机 RSI Stoch RSI"},
 	{"cci", "震荡", "顺势 Commodity Channel Index"},
 	{"wr", "震荡", "威廉 Williams %R WR"},
@@ -54,6 +55,7 @@ var shippedScripts = []struct{ file, category, alias string }{
 	{"chan", "形态", "缠论 Chan Theory 分型 笔 线段 中枢 三买 三卖 买卖点 chanlun"},
 	{"linreg", "通道", "Linear Regression Channel 线性回归通道 回归线 R2 Pearson"},
 	{"rsi_div", "震荡", "RSI Divergence 背离 底背离 顶背离 隐藏背离"},
+	{"vegas", "通道", "拉斯维加斯 隧道 Vegas Tunnel EMA144 169 576 676"},
 }
 
 func init() {
@@ -95,7 +97,7 @@ func scriptKind(key string, s *pine.Script, category, alias string) indKind {
 		k.decimals = -3 // as many as the values need
 	}
 	for _, in := range s.Inputs {
-		pd := paramDef{name: in.Title, def: in.Def, lo: -1e9, hi: 1e9, step: 1, tip: in.Tooltip, quiet: in.Quiet, group: in.Group, inline: in.Inline}
+		pd := paramDef{name: in.Title, def: in.Def, lo: -1e9, hi: 1e9, step: 1, whole: in.Kind == "int" || in.Kind == "integer", tip: in.Tooltip, quiet: in.Quiet, group: in.Group, inline: in.Inline}
 		if !math.IsNaN(in.Def) { // a default past the bounds stays the default
 			pd.lo, pd.hi = min(pd.lo, in.Def), max(pd.hi, in.Def)
 		}
@@ -193,9 +195,10 @@ func (a *application) indEnvFor(sym string, ms int64, closed bool) (pine.Env, st
 	fg := onColor(bg)
 	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: ms, Period: tvPeriod(ms), Loc: time.UTC,
 		ChartBG: pine.Pack(bg.R, bg.G, bg.B, bg.A), ChartFG: pine.Pack(fg.R, fg.G, fg.B, fg.A),
-		DayOf: midnights(time.UTC), LastClosed: closed, Security: a.securityBars}
+		DayOf: midnights(time.UTC), TradingDay: midnights(time.UTC), LastClosed: closed, Security: a.securityBars}
 	if in, ok := market.InstrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
+		env.TradingDay = in.TradingDay
 		switch {
 		case in.Loc != nil:
 			env.Loc = in.Loc

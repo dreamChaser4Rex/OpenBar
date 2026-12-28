@@ -216,11 +216,11 @@ func TestMoveWatch(t *testing.T) {
 func TestMoveSection(t *testing.T) {
 	a := mixedApp()
 	a.moveSection("us", "crypto")
-	if !slices.Equal(a.set.Sections, []string{"us", "crypto", "perp", "futures", "fx", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa"}) {
+	if !slices.Equal(a.set.Sections, []string{"us", "crypto", "perp", "futures", "fx", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}) {
 		t.Fatalf("us dropped on crypto: %v", a.set.Sections)
 	}
 	a.moveSection("us", "futures")
-	if !slices.Equal(a.set.Sections, []string{"crypto", "perp", "futures", "us", "fx", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa"}) {
+	if !slices.Equal(a.set.Sections, []string{"crypto", "perp", "futures", "us", "fx", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}) {
 		t.Fatalf("us dropped on futures: %v", a.set.Sections)
 	}
 }
@@ -473,10 +473,10 @@ func TestWatchColumnsPickedAndDragged(t *testing.T) {
 	if err := tt.RightClick("按最新价排序"); err != nil {
 		t.Fatal(err)
 	}
-	if menu := tt.Menu(); !slices.Contains(menu, "成交额") || !slices.Contains(menu, "恢复默认的列和列宽") {
+	if menu := contextMenuLabels(tt); !slices.Contains(menu, "成交额") || !slices.Contains(menu, "恢复默认的列和列宽") {
 		t.Fatalf("a right click on the header gave %v", menu)
 	}
-	tt.CloseMenu()
+	closeContextMenu(tt)
 
 	grip := findBounds(t, tt, "拖动调整「最新价」列宽")
 	x, y := grip.X+grip.W/2, grip.Y+grip.H/2

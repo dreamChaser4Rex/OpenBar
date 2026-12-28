@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"candle/market"
 	"candle/secret"
 )
 
@@ -29,8 +30,10 @@ type settings struct {
 	// Tabs are the chart area's tabs, each a layout with its charts, and Tab
 	// is the one shown: the fields above are that one's. A file from before
 	// the tabs has none, and the fields above make the one tab.
-	Tabs       []tabSettings `json:",omitempty"`
-	Tab        int           `json:",omitzero"`
+	Tabs []tabSettings `json:",omitempty"`
+	Tab  int           `json:",omitzero"`
+	// Windows are the windows of charts open beside the main one.
+	Windows    []windowSettings `json:",omitempty"`
 	Watch      []string
 	Chart      style
 	Drawings   map[string][]drawing // by market
@@ -49,15 +52,17 @@ type settings struct {
 	// StocksETH shows US stocks' intraday bars with the pre-market and the
 	// after-hours (ETH), not the regular hours only (RTH).
 	StocksETH bool `json:",omitempty"`
-	// Unadjusted shows A shares' and Hong Kong's days, weeks and months as
-	// traded (不复权), not adjusted from the newest back (前复权).
-	Unadjusted bool `json:",omitempty"`
+	// Adjustment prices A shares' and Hong Kong's daily and longer bars.
+	Adjustment   market.PriceAdjustment `json:",omitempty"`
+	AShareSource market.AShareSource    `json:",omitempty"`
 	// TqUser and TqPass are the 快期 account China's futures come with.
 	// With a credential store (vault) the file keeps the password there:
 	// TqPassIn names it, TqPass blank. In memory TqPassIn is set only while
 	// the store could not give the password back, so a save keeps the entry.
 	TqUser, TqPass string `json:",omitempty"`
 	TqPassIn       string `json:",omitempty"`
+	// Proxy is the app's own, in place of the system's.
+	Proxy proxySettings `json:",omitzero"`
 	// TwelveData is the user's own Twelve Data account, for the currency
 	// pairs and the markets the free sources have late.
 	TwelveData twelveSettings `json:",omitzero"`
@@ -148,6 +153,10 @@ type settings struct {
 	// AI / agent control and snapshots: see agent_api.go. Strictly opt-in.
 	LocalAPI     bool `json:",omitempty"`
 	LocalAPIPort int  `json:",omitempty"`
+	// LocalAPIKey is what an MCP client shows to use the script tools, and
+	// AIScripts lets those save: see mcp_scripts.go.
+	LocalAPIKey string `json:",omitempty"`
+	AIScripts   bool   `json:",omitempty"`
 	// SyncDir is the folder, as one iCloud Drive, OneDrive or Dropbox
 	// syncs, through which this machine shares its setup with others;
 	// SyncAt the stamp of the bundle there it last wrote or took: see
@@ -193,7 +202,8 @@ type settings struct {
 // oandaSettings are what OpenBar needs to ask OANDA: the token and the
 // account it belongs to, and whether that account is the live one.
 type oandaSettings struct {
-	Token   string `json:",omitempty"`
+	Token   string `json:",omitempty"` // in the vault where there is one, as TqPass is
+	TokenIn string `json:",omitempty"`
 	Account string `json:",omitempty"`
 	Live    bool   `json:",omitempty"`
 }
@@ -261,12 +271,16 @@ type autoRunState struct {
 	Edit        *autoRunSettings `json:",omitempty"` // per-run settings for the next arm; credentials are never stored
 }
 
-// chartSettings are a chart's: its market, its bars, its indicators and its comparisons.
+// chartSettings are a chart's type, market, bars, indicators and comparisons.
 type chartSettings struct {
-	Symbol     string
-	Interval   string
-	Indicators []indicator
-	Compares   []compareSpec `json:",omitempty"`
+	Symbol           string
+	Interval         string
+	Indicators       []indicator
+	Compares         []compareSpec    `json:",omitempty"`
+	ChartType        string           `json:",omitempty"`
+	ChartTypeSet     bool             `json:",omitempty"`
+	TPOProfileModes  map[int64]string `json:",omitempty"`
+	TPOProfileMerges map[int64]int64  `json:",omitempty"`
 	// IndCollapsed folds away the rows of the indicators over the candles;
 	// CompareAutoPct is that a comparison switched the scale to percent,
 	// which taking the last one off switches back.
@@ -349,26 +363,46 @@ func appDir(base string) string {
 	return dir
 }
 
-// vault is the system's credential store, where the 快期 password and the
-// exchanges' keys are kept; nil, as in the tests, keeps them in their files,
+// vault is the system's credential store, where the settings' secrets
+// (vaulted) and the exchanges' keys are kept; nil, as in the tests, keeps them in their files,
 // which only the user can read. main sets it.
 var vault secret.Store
 
-const tqPassKey = "tq-pass"
+// vaultedSecret is one of the settings' secrets: its key in the vault, the
+// field it is in, and the one that names the vault, the secret's blank, where
+// the file leaves it there.
+type vaultedSecret struct {
+	key        string
+	secret, in *string
+}
+
+func (s *settings) vaulted() []vaultedSecret {
+	return []vaultedSecret{
+		{"tq-pass", &s.TqPass, &s.TqPassIn},
+		{"proxy-pass", &s.Proxy.Pass, &s.Proxy.PassIn},
+		{"oanda-token", &s.Oanda.Token, &s.Oanda.TokenIn},
+		{"twelve-key", &s.TwelveData.Key, &s.TwelveData.KeyIn},
+	}
+}
 
 // loadSettings reads the file; what is missing or damaged keeps its default.
-// The 快期 password comes from the vault, and a file from before the vault
-// has its password moved there, and out of the file, as it is read.
+// The secrets come from the vault, and a file from before the vault had them
+// has them moved there, and out of the file, as it is read.
 func loadSettings(file string) settings {
 	data, _ := os.ReadFile(file)
 	s := parseSettings(data)
-	switch {
-	case vault == nil:
-	case s.TqPassIn != "":
-		if pass, err := vault.Get(tqPassKey); err == nil {
-			s.TqPass, s.TqPassIn = pass, ""
+	if vault == nil {
+		return s
+	}
+	plain := false
+	for _, v := range s.vaulted() {
+		if *v.in == "" {
+			plain = plain || *v.secret != ""
+		} else if secret, err := vault.Get(v.key); err == nil {
+			*v.secret, *v.in = secret, ""
 		}
-	case s.TqPass != "":
+	}
+	if plain {
 		saveSettings(file, s)
 	}
 	return s
@@ -382,6 +416,16 @@ func parseSettings(data []byte) settings {
 	saved.Charts = nil
 	json.Unmarshal(data, &saved)
 	s := saved.settings
+	s.AShareSource = s.AShareSource.Normalized()
+	var legacy struct {
+		Unadjusted bool
+		Adjustment *market.PriceAdjustment
+	}
+	json.Unmarshal(data, &legacy)
+	if legacy.Adjustment == nil && legacy.Unadjusted {
+		s.Adjustment = market.AdjustmentNone
+	}
+	s.Adjustment = s.Adjustment.Normalized()
 	s.KlineCacheMB = normalizedKlineCacheMB(s.KlineCacheMB)
 	if len(s.Charts) == 0 {
 		s.Charts = []chartSettings{{Symbol: saved.Symbol, Interval: saved.Interval, Indicators: saved.Indicators}}
@@ -436,7 +480,31 @@ func parseSettings(data []byte) settings {
 	s.Paper.Acct.fix()
 	fixKept(&s)
 	fixTabs(&s)
+	fixWindows(&s)
+	fixChartTypes(&s)
 	return s
+}
+
+func fixChartTypes(s *settings) {
+	fix := func(charts []chartSettings) {
+		for i := range charts {
+			cs := &charts[i]
+			if !cs.ChartTypeSet {
+				cs.ChartType, cs.ChartTypeSet = s.Chart.Type, true
+			}
+			cs.ChartType = normalizedChartType(cs.ChartType)
+		}
+	}
+	fix(s.Charts)
+	for i := range s.Tabs {
+		fix(s.Tabs[i].Charts)
+	}
+	for i := range s.Windows {
+		fix(s.Windows[i].Charts)
+	}
+	for i := range s.Workspaces {
+		fix(s.Workspaces[i].Charts)
+	}
 }
 
 // favIntervals is keys as the top bar shows them: bar sizes of intervals
@@ -465,6 +533,9 @@ func (cs *chartSettings) fix() {
 	}
 	cs.Indicators = fixIndicators(cs.Indicators)
 	cs.Compares = fixCompares(cs.Compares, cs.Symbol)
+	if cs.ChartTypeSet {
+		cs.ChartType = normalizedChartType(cs.ChartType)
+	}
 }
 
 var settingsJSON = sync.Pool{New: func() any { return new(bytes.Buffer) }}
@@ -474,7 +545,7 @@ var settingsJSON = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 // an antivirus or a synced folder can hold the file a moment, failing the
 // rename: it is tried a few more times, 150ms in all. The file and its
 // folder are the user's alone (0600, 0700), whatever they were before, and
-// the 快期 password goes into the vault when there is one.
+// the secrets go into the vault when there is one.
 func saveSettings(file string, s settings) error {
 	if file == "" {
 		return nil
@@ -487,14 +558,17 @@ func saveSettings(file string, s settings) error {
 		return err
 	}
 	saved := savedSettings{settings: s}
-	switch {
-	case vault == nil:
-	case s.TqPass != "":
-		if vault.Set(tqPassKey, s.TqPass) == nil {
-			saved.TqPass, saved.TqPassIn = "", vault.BackendName()
+	if vault != nil {
+		for _, v := range saved.vaulted() {
+			switch {
+			case *v.secret != "":
+				if vault.Set(v.key, *v.secret) == nil {
+					*v.secret, *v.in = "", vault.BackendName()
+				}
+			case *v.in == "":
+				vault.Delete(v.key)
+			}
 		}
-	case s.TqPassIn == "":
-		vault.Delete(tqPassKey)
 	}
 	if len(s.Charts) > 0 {
 		cs := s.Charts[min(max(s.Active, 0), len(s.Charts)-1)]

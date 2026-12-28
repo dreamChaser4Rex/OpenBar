@@ -17,8 +17,10 @@ import (
 // string is the default of each choice, and an unset color follows the theme.
 type style struct {
 	// 商品
-	Type                                   string  // "" candles, "hollow", "heikin", "renko", "bars", "line", "area", "baseline", "footprint"
+	Type                                   string  // legacy default: "" candles, "hollow", "heikin", "renko", "bars", "line", "area", "baseline", "footprint", "tpo"
 	RenkoBox                               float64 `json:",omitempty"` // Renko brick size; 0 for automatic ATR(14)
+	RenkoWicks                             bool    `json:",omitempty"` // Renko bricks show how far the price went the other way
+	TPO                                    tpoSettings
 	Up, Down                               hexColor
 	Body, Borders, Wick                    bool
 	BorderUp, BorderDown, WickUp, WickDown hexColor // unset, the body's
@@ -29,7 +31,11 @@ type style struct {
 	Volume                                 bool
 	Precision                              int    // decimals, -1 the market's
 	Zone                                   string // IANA, "" this machine's
-	ClickIntraday                          bool   // a click on a day's candle opens its minutes, as a double click does
+	ClickIntraday                          bool   // a click on a day's candle opens its minutes, as the right-click menu does
+	// DoubleClick is what a double click on the chart does: "" maximizes its
+	// pane, or restores it; "reset" is what it did before 0.20.7, opening a
+	// day's minutes on a chart of days and resetting the view elsewhere.
+	DoubleClick string `json:",omitempty"`
 
 	// 状态行
 	Title, Values, Change, VolumeValue    bool
@@ -56,7 +62,7 @@ type style struct {
 	Clock12      bool
 
 	// 版面
-	Theme                   string // "", "light", "dark"
+	Theme                   string // "", "light", "dark", "black"
 	Background              hexColor
 	VertGrid, HorzGrid      bool
 	VertColor, HorzColor    hexColor
@@ -67,6 +73,11 @@ type style struct {
 	BreakZone               string   // when a day begins: "" midnight in the chart's zone, "utc" midnight UTC, as Binance's daily bars
 	Cross                   hexColor
 	CrossStyle              string // "" dashed, "dotted", "solid"
+	HideCrosshair           bool   `json:",omitempty"`
+	ShortNumbers            bool   `json:",omitempty"`
+	MouseCoordinates        bool   `json:",omitempty"`
+	MemoryUsage             bool   `json:",omitempty"`
+	FPSCounter              bool   `json:",omitempty"`
 	Watermark               bool
 	WatermarkColor          hexColor // unset, the theme's text, faint
 	WatermarkSize           float64  // its font size, 0 watermarkSize
@@ -79,7 +90,7 @@ type style struct {
 	LockEdges bool `json:",omitempty"`
 	// Watchlist is where the search and the watchlist go: "" in a column
 	// right of the charts, "bottom" in a band under them WatchH high,
-	// "hidden" nowhere.
+	// "window" in one of its own, "hidden" nowhere.
 	Watchlist string
 	WatchH    float64
 	// WatchW is the column's width on the right, dragged by its left edge;
@@ -110,6 +121,7 @@ func (st style) tabWidth() float64 {
 func defaultStyle() style {
 	return style{
 		Body: true, Borders: true, Wick: true, Volume: true, Precision: -1,
+		TPO:   defaultTPOSettings(),
 		Title: true, Values: true, Change: true, VolumeValue: true, Logo: true, IndTitles: true, IndInputs: true, IndLegendValues: true,
 		NoOverlap: true, IndValues: true, Countdown: true, HighLowMarks: true, Weekday: true, DateFormat: "2006-01-02",
 		VertGrid: true, HorzGrid: true, BreakWidth: 1, TextSize: 12, TopMargin: 8, BottomMargin: 22, RightBars: 6,
@@ -120,14 +132,11 @@ func defaultStyle() style {
 // fix puts back what a damaged file leaves out of range.
 func (st *style) fix() {
 	d := defaultStyle()
-	switch st.Type {
-	case "", "hollow", "heikin", "renko", "bars", "line", "area", "baseline", "footprint":
-	default:
-		st.Type = ""
-	}
+	st.Type = normalizedChartType(st.Type)
 	if st.RenkoBox < 0 || math.IsNaN(st.RenkoBox) || math.IsInf(st.RenkoBox, 0) {
 		st.RenkoBox = 0
 	}
+	st.TPO.fix()
 	if st.TextSize < 9 || st.TextSize > 16 {
 		st.TextSize = d.TextSize
 	}
@@ -150,7 +159,7 @@ func (st *style) fix() {
 		st.BreakWidth = d.BreakWidth
 	}
 	switch st.Watchlist {
-	case "", "bottom", "hidden":
+	case "", "bottom", "window", "hidden":
 	default:
 		st.Watchlist = ""
 	}
@@ -175,6 +184,15 @@ func (st *style) fix() {
 	}
 	if st.WatermarkSize != 0 && !(st.WatermarkSize >= 16 && st.WatermarkSize <= 200) {
 		st.WatermarkSize = 0
+	}
+}
+
+func normalizedChartType(typ string) string {
+	switch typ {
+	case "", "hollow", "heikin", "renko", "bars", "line", "area", "baseline", "footprint", "tpo":
+		return typ
+	default:
+		return ""
 	}
 }
 
@@ -320,7 +338,7 @@ var weekdays = [...]string{"日", "一", "二", "三", "四", "五", "六"}
 
 // weekday is t's day of the week, short: 周一, Mon.
 func weekday(t time.Time) string {
-	if lang.English() {
+	if !lang.Chinese() {
 		return t.Weekday().String()[:3]
 	}
 	return "周" + weekdays[t.Weekday()]
@@ -347,7 +365,7 @@ func clockText(t time.Time, twelve bool) string {
 	switch {
 	case !twelve:
 		return t.Format("15:04")
-	case lang.English():
+	case !lang.Chinese():
 		return t.Format("3:04 PM")
 	case t.Hour() < 12:
 		return "上午" + t.Format("3:04")
@@ -370,7 +388,7 @@ var applyTheme = func(key string) {
 	switch key {
 	case "light":
 		src = mygo.ThemeLight
-	case "dark":
+	case "dark", "black":
 		src = mygo.ThemeDark
 	}
 	mygo.Theme.SetSource(src)
@@ -381,13 +399,14 @@ type option struct{ key, label string }
 
 var (
 	inkModes    = []option{{"", "自动（太浅时换边框色）"}, {"body", "跟实体颜色"}, {"custom", "自定义"}}
-	chartTypes  = []option{{"", "K线"}, {"hollow", "空心K线"}, {"heikin", "平均K线"}, {"renko", "砖形图"}, {"bars", "美国线"}, {"line", "折线"}, {"area", "面积"}, {"baseline", "基线"}, {"footprint", "足迹图"}}
+	chartTypes  = []option{{"", "K线"}, {"hollow", "空心K线"}, {"heikin", "平均K线"}, {"renko", "砖形图"}, {"bars", "美国线"}, {"line", "折线"}, {"area", "面积"}, {"baseline", "基线"}, {"footprint", "足迹图"}, {"tpo", "TPO"}}
 	scaleModes  = []option{{"", "常规"}, {"percent", "百分比"}, {"log", "对数"}}
 	buttonModes = []option{{"", "鼠标移到价格坐标上时显示"}, {"always", "总是显示"}, {"never", "总是隐藏"}}
 	lastPrices  = []option{{"", "价格标签和价格线"}, {"value", "只显示价格标签"}, {"line", "只显示价格线"}, {"none", "隐藏"}}
 	clocks      = []option{{"", "24 小时"}, {"12", "12 小时"}}
-	themes      = []option{{"", "跟随系统"}, {"light", "浅色"}, {"dark", "深色"}}
-	watchPlaces = []option{{"", "放在图表右边"}, {"bottom", "放在图表下方"}, {"hidden", "隐藏"}}
+	themes      = []option{{"", "跟随系统"}, {"light", "浅色"}, {"dark", "深色"}, {"black", "纯黑"}}
+	watchPlaces = []option{{"", "放在图表右边"}, {"bottom", "放在图表下方"}, {"window", "独立窗口"}, {"hidden", "隐藏"}}
+	dblClicks   = []option{{"", "最大化或还原窗格"}, {"reset", "重置图表（日线打开分时）"}}
 	crossStyles = []option{{"", "虚线"}, {"dotted", "点线"}, {"solid", "实线"}}
 	lineWidths  = []option{{"1", "1 像素"}, {"2", "2 像素"}, {"3", "3 像素"}, {"4", "4 像素"}}
 	textSizes   = []option{{"10", "10"}, {"11", "11"}, {"12", "12"}, {"13", "13"}, {"14", "14"}, {"15", "15"}, {"16", "16"}}

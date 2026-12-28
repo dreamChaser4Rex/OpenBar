@@ -153,9 +153,13 @@ func scriptWidth(ind *indicator, s *series, j int) float32 {
 	return 1
 }
 
-// span is the bars of vals, drawn off to the right, that land from from to to,
-// and one past each end.
+// barSpan is which of n values, drawn off bars to the right, land from bar
+// from to bar to, and one past each end. With the newest bar in sight they go
+// on to the last, past it.
 func barSpan(n, from, to, off int) (int, int) {
+	if to >= n-1 {
+		return max(from-1-off, 0), n - 1
+	}
 	return max(from-1-off, 0), min(to+1-off, n-1)
 }
 
@@ -277,7 +281,8 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 			continue
 		}
 		cols, off := vm.BgColors[j], vm.BgOff[j]
-		for i := max(cv.from-off, firstShown(vm, key)); i <= min(cv.to-off, len(cols)-1); i++ {
+		i0, i1 := barSpan(len(cols), cv.from, cv.to, off)
+		for i := max(i0, firstShown(vm, key)); i <= i1; i++ {
 			c, ok := toColor(drawColorOf(ind, key, cols[i]))
 			if !ok {
 				continue
@@ -348,29 +353,21 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		drawTables(cv, ind, s.drawingObjects().tables)
 	}
 	if vm.Strategy != nil && cv.main {
-		a.drawStrategyTrades(cv, s, vm.Strategy)
+		a.drawStrategyTrades(cv, ind, s, a.strategyShown(ind, vm.Strategy))
+		a.drawPickedTrade(cv, ind, s, vm.Strategy)
 	}
 }
 
-// drawStrategyTrades draws Pine strategy trade execution triangles, exit
-// markers, dotted trade connecting lines, and the active open position line.
-func (a *application) drawStrategyTrades(cv canvas, s *series, res *pine.StrategyResult) {
+// drawStrategyTrades draws a triangle outside each bar a Pine strategy traded
+// on, the prices it traded at, the orders' names, dotted lines from entry to
+// exit, and the active open position line.
+func (a *application) drawStrategyTrades(cv canvas, ind *indicator, s *series, res *pine.StrategyResult) {
 	if res == nil || (len(res.Trades) == 0 && res.PosSide == 0) {
 		return
 	}
 	p, r, k := cv.p, cv.r, cv.k
 	bg := a.set.Chart.Background.or(k.bg)
 	halo := bg.Alpha(0.85)
-
-	drawDiamond := func(cx, cy float32, col mygostyle.Color) {
-		const rad = float32(3.5)
-		var outer ui.Path
-		outer.MoveTo(cx, cy-rad-1).LineTo(cx+rad+1, cy).LineTo(cx, cy+rad+1).LineTo(cx-rad-1, cy).Close()
-		p.FillPath(&outer, halo)
-		var d ui.Path
-		d.MoveTo(cx, cy-rad).LineTo(cx+rad, cy).LineTo(cx, cy+rad).LineTo(cx-rad, cy).Close()
-		p.FillPath(&d, col)
-	}
 
 	for _, tr := range res.Trades {
 		connCol := k.up
@@ -382,22 +379,24 @@ func (a *application) drawStrategyTrades(cv canvas, s *series, res *pine.Strateg
 			xx, xy := cv.mid(cv.x(tr.ExitBar)), cv.mid(cv.y(tr.Exit))
 			strokeLine(p, ex, ey, xx, xy, max(cv.px, 1.25), connCol.Alpha(0.55), lineDotted)
 		}
-		if tr.EntryBar >= cv.from && tr.EntryBar <= cv.to {
-			ex := cv.mid(cv.x(tr.EntryBar))
-			if tr.Side > 0 {
-				tip := min(cv.y(barLow(s, tr.EntryBar))+4, r.Y+r.H-11)
-				replayTriangle(p, ex, tip, true, k.up, halo)
-			} else {
-				tip := max(cv.y(barHigh(s, tr.EntryBar))-4, r.Y+11)
-				replayTriangle(p, ex, tip, false, k.down, halo)
-			}
+	}
+	if !ind.itemHidden(fillPricesKey) {
+		drawFillPrices(cv, res, halo)
+	}
+	stacks := orderStacks(res.Signals, cv.from, cv.to)
+	for _, o := range stacks {
+		x, up, down := cv.mid(cv.x(o.bar)), k.up, k.down
+		if !o.entry {
+			up, down = exitInk, exitInk
 		}
-		if tr.ExitBar >= cv.from && tr.ExitBar <= cv.to {
-			xx, xy := cv.mid(cv.x(tr.ExitBar)), cv.mid(cv.y(tr.Exit))
-			if xy >= r.Y-4 && xy <= r.Y+r.H+4 {
-				drawDiamond(xx, xy, connCol)
-			}
+		if o.below {
+			replayTriangle(p, x, min(cv.y(barLow(s, o.bar))+4, r.Y+r.H-11), true, up, halo)
+		} else {
+			replayTriangle(p, x, max(cv.y(barHigh(s, o.bar))-4, r.Y+11), false, down, halo)
 		}
+	}
+	if !ind.itemHidden(orderLabelsKey) {
+		drawOrderLabels(cv, s, stacks, bg)
 	}
 
 	if res.PosSide == 0 {
@@ -409,26 +408,23 @@ func (a *application) drawStrategyTrades(cv canvas, s *series, res *pine.Strateg
 		posCol = k.down
 		sideLabel = lang.T("空")
 	}
-	if res.PosEntryBar >= cv.from && res.PosEntryBar <= cv.to {
-		ex := cv.mid(cv.x(res.PosEntryBar))
-		if res.PosSide > 0 {
-			tip := min(cv.y(barLow(s, res.PosEntryBar))+4, r.Y+r.H-11)
-			replayTriangle(p, ex, tip, true, k.up, halo)
-		} else {
-			tip := max(cv.y(barHigh(s, res.PosEntryBar))-4, r.Y+11)
-			replayTriangle(p, ex, tip, false, k.down, halo)
-		}
-	}
 	ey := cv.mid(cv.y(res.PosAvgPrice))
+	right := r.X + r.W
+	if last := res.FirstBar + len(res.EquityCurve) - 1; last < s.n-1 { // a range ending before the chart does
+		right = min(right, cv.x(last))
+	}
 	if ey >= r.Y && ey <= r.Y+r.H {
 		x0 := max(r.X, cv.x(res.PosEntryBar))
+		if x0 >= right {
+			return
+		}
 		if x0 < r.X+r.W {
-			dash(p, x0, ey, r.X+r.W, ey, max(cv.px, 1.25), posCol.Alpha(0.85), "")
+			dash(p, x0, ey, right, ey, max(cv.px, 1.25), posCol.Alpha(0.85), "")
 		}
 		sp := span(sideLabel+" "+a.commaPrice(a.symbol, res.PosAvgPrice), 11, onColor(posCol), 600)
 		tw, _ := paintTextSize(p, 0, sp)
 		pw, ph := tw+12, float32(19)
-		rx := max(r.X+8, r.X+r.W-pw-8)
+		rx := max(r.X+8, right-pw-8)
 		ry := min(max(ey-ph/2, r.Y+4), r.Y+r.H-ph-4)
 		p.Fill(ui.Rect{X: rx, Y: ry, W: pw, H: ph}, posCol, 3)
 		label(p, rx+6, ry+ph/2, sp, alignStart)
@@ -622,13 +618,8 @@ func drawLines(cv canvas, ind *indicator, s *series) {
 		if x1 < x0 {                         // left and right are on the screen
 			left, right = right, left
 		}
-		if right {
-			x1, y1 = far(x0, y0, x1, y1)
-		}
-		if left {
-			x0, y0 = far(x1, y1, x0, y0)
-		}
 		if left || right { // kept to the pane, so that it is drawn in a few pieces
+			x0, y0, x1, y1 = runOn(r, x0, y0, x1, y1, left, right)
 			if t0, t1 := clipSeg(x0, y0, x1, y1, r.X-4, r.Y-4, r.X+r.W+4, r.Y+r.H+4); t1 > t0 {
 				dx, dy := x1-x0, y1-y0
 				x0, y0, x1, y1 = x0+dx*t0, y0+dy*t0, x0+dx*t1, y0+dy*t1
@@ -1168,7 +1159,11 @@ func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, 
 	breaks := style == pine.StyleLineBr || style == pine.StyleStepBr || style == pine.StyleAreaBr
 	step := style == pine.StyleStep || style == pine.StyleStepBr
 	l := liner{p: cv.p, w: w}
-	l.on, l.off = dashOf(ind.lineStyle(j), w)
+	lineStyle := ind.lineStyle(j)
+	if j >= len(ind.Styles) && s.vm != nil && j < len(s.vm.PlotLineStyle) {
+		lineStyle = s.vm.PlotLineStyle[j]
+	}
+	l.on, l.off = dashOf(lineStyle, w)
 	open := false // a run in l.c has begun
 	flush := func() {
 		l.lift()

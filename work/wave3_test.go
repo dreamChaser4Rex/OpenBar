@@ -267,15 +267,15 @@ func TestQuickInterval(t *testing.T) {
 	}
 }
 
-// The chart type's button shows its icon and a menu of the five types.
+// The chart type's button shows its icon and a menu of every chart type.
 func TestChartTypeMenu(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, false)
 	for _, o := range chartTypes[1:] {
 		click(t, tt, "图表类型")
 		click(t, tt, o.label)
-		if a.set.Chart.Type != o.key || a.typeMenu {
-			t.Fatalf("picked %s: type %q, menu open %v", o.label, a.set.Chart.Type, a.typeMenu)
+		if a.chartType() != o.key || a.typeMenu {
+			t.Fatalf("picked %s: type %q, menu open %v", o.label, a.chartType(), a.typeMenu)
 		}
 	}
 }
@@ -381,6 +381,53 @@ func TestRangePresets(t *testing.T) {
 	tt.Frame()
 	if from, to := a.view.span(a.plotW, len(a.bars)); from != 0 || to != len(a.bars)-1 {
 		t.Fatalf("全部: bars %d to %d of %d in sight", from, to, len(a.bars))
+	}
+}
+
+func TestManualHistoryLookbackInIntervalMenu(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, false)
+	tt.Frame()
+	click(t, tt, "切换周期")
+	click(t, tt, "自定义历史回看")
+	if !tt.HasText(lang.T("历史回看天数")) {
+		t.Fatalf("period selector has no manual history-lookback field: %v", tt.Texts())
+	}
+	click(t, tt, "历史回看天数")
+	tt.Type("5")
+	tt.Frame()
+	click(t, tt, "应用回看")
+	if a.pendingLookbackDays != 0 {
+		t.Fatalf("completed lookback is still pending: %d days", a.pendingLookbackDays)
+	}
+	from, _ := a.view.span(a.plotW, len(a.bars))
+	got := time.UnixMilli(a.bars[len(a.bars)-1].T).Sub(time.UnixMilli(a.bars[from].T))
+	if math.Abs(got.Hours()-5*24) > 2 {
+		t.Fatalf("5-day lookback shows %v, want about 120 hours", got)
+	}
+
+	click(t, tt, "切换周期")
+	click(t, tt, "自定义历史回看")
+	click(t, tt, "历史回看天数")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("0")
+	tt.Frame()
+	click(t, tt, "应用回看")
+	if a.pendingLookbackDays != 0 || !tt.HasText(lang.T("请输入 1 到 3650 天")) {
+		t.Fatalf("invalid lookback did not show an error: pending=%d text=%v", a.pendingLookbackDays, tt.Texts())
+	}
+}
+
+func TestHistoryLookbackRequestsOlderBarsWhenNeeded(t *testing.T) {
+	a := testApp()
+	a.loading, a.bars, a.atStart = false, fakeBars(300, dayMs), true
+	tt := newTester(a, false)
+	tt.Frame()
+	a.atStart = false
+	a.pendingLookbackDays = 365
+	a.seekLookback()
+	if !a.older || a.pendingLookbackDays != 365 {
+		t.Fatalf("lookback did not request another history page: loading=%v pending=%d", a.older, a.pendingLookbackDays)
 	}
 }
 
@@ -566,15 +613,15 @@ func TestAlertFromChartMenu(t *testing.T) {
 	tt.Frame()
 	tt.RightClickAt(testPoint(x, y))
 	item := ""
-	for _, s := range tt.Menu() {
+	for _, s := range contextMenuLabels(tt) {
 		if strings.HasPrefix(s, "在 ") && strings.HasSuffix(s, " 添加警报…") {
 			item = s
 		}
 	}
 	if item == "" {
-		t.Fatalf("no alert in the menu: %v", tt.Menu())
+		t.Fatalf("no alert in the menu: %v", contextMenuLabels(tt))
 	}
-	if err := tt.ChooseMenuItem(item); err != nil {
+	if err := chooseContextMenuItem(tt, item); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -822,7 +869,7 @@ func TestWave3English(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.RightClickAt(testPoint(chartLeft(a)+400, y))
 	look("chart menu")
-	tt.CloseMenu()
+	closeContextMenu(tt)
 	click(t, tt, "Alert")
 	a.af.price = "x"
 	a.submitAlert()

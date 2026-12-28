@@ -84,8 +84,8 @@ func TestShareLinkOpensTheChartElsewhere(t *testing.T) {
 	if b.sharing.Failed {
 		t.Fatalf("opening failed: %s", b.sharing.Message)
 	}
-	if b.symbol != "BTCUSDT" || b.interval != "4h" || b.set.Chart.Type != "heikin" {
-		t.Fatalf("opened %s %s %q", b.symbol, b.interval, b.set.Chart.Type)
+	if b.symbol != "BTCUSDT" || b.interval != "4h" || b.chartType() != "heikin" {
+		t.Fatalf("opened %s %s %q", b.symbol, b.interval, b.chartType())
 	}
 	if len(b.indicators) != len(a.indicators) || findInd(b, "pine:Mine") == nil || findInd(b, indKinds[0].key) == nil {
 		t.Fatalf("indicators %+v, want those of %+v", b.indicators, a.indicators)

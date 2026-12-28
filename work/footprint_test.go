@@ -338,8 +338,8 @@ func TestFootprintChart(t *testing.T) {
 	before := a.view.spacing
 	click(t, tt.Tester, "图表类型")
 	click(t, tt.Tester, "足迹图")
-	if a.set.Chart.Type != "footprint" || a.view.spacing != before {
-		t.Fatalf("picked: type %q, spacing %v from %v", a.set.Chart.Type, a.view.spacing, before)
+	if a.chartType() != "footprint" || a.view.spacing != before {
+		t.Fatalf("picked: type %q, spacing %v from %v", a.chartType(), a.view.spacing, before)
 	}
 	a.view.spacing = 96
 	tt.Frame()
@@ -492,15 +492,15 @@ func TestFootprintUnsupported(t *testing.T) {
 	}
 	tt.Click(lang.T("足迹图"))
 	tt.Frame()
-	if a.set.Chart.Type != "" {
-		t.Fatalf("picked %q", a.set.Chart.Type)
+	if a.chartType() != "" {
+		t.Fatalf("picked %q", a.chartType())
 	}
 	a.typeMenu = false
 	a.set.Chart.Type = "footprint"
 	a.save()
 	tt.Frame()
-	if a.fp != nil || !tt.HasText(lang.T("足迹图目前只支持币安现货和永续")) {
-		t.Fatalf("fp %v, hint shown %v", a.fp, tt.HasText(lang.T("足迹图目前只支持币安现货和永续")))
+	if a.fp != nil || !tt.HasText(lang.T("当前品种不支持足迹图")) {
+		t.Fatalf("fp %v, hint shown %v", a.fp, tt.HasText(lang.T("当前品种不支持足迹图")))
 	}
 }
 

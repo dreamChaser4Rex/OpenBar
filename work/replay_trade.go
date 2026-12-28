@@ -60,19 +60,19 @@ func formatUSD(v float64) string {
 		return "$0.00"
 	}
 	if v < 0 {
-		return "-$" + commas(strconv.FormatFloat(-v, 'f', 2, 64))
+		return lang.Signed("-$" + commas(strconv.FormatFloat(-v, 'f', 2, 64)))
 	}
 	return "$" + commas(strconv.FormatFloat(v, 'f', 2, 64))
 }
 
 func formatSignedUSD(v float64) string {
 	if math.Abs(v) < 0.005 {
-		return "+$0.00"
+		return lang.Signed("+$0.00")
 	}
 	if v < 0 {
-		return "-$" + commas(strconv.FormatFloat(-v, 'f', 2, 64))
+		return lang.Signed("-$" + commas(strconv.FormatFloat(-v, 'f', 2, 64)))
 	}
-	return "+$" + commas(strconv.FormatFloat(v, 'f', 2, 64))
+	return lang.Signed("+$" + commas(strconv.FormatFloat(v, 'f', 2, 64)))
 }
 
 func formatWholeUSD(v float64) string {
@@ -80,7 +80,7 @@ func formatWholeUSD(v float64) string {
 		return "$0"
 	}
 	if v < 0 {
-		return "-$" + commas(strconv.FormatFloat(-v, 'f', 0, 64))
+		return lang.Signed("-$" + commas(strconv.FormatFloat(-v, 'f', 0, 64)))
 	}
 	return "$" + commas(strconv.FormatFloat(v, 'f', 0, 64))
 }
@@ -88,7 +88,7 @@ func formatWholeUSD(v float64) string {
 func formatCompactSignedUSD(v float64) string {
 	av := math.Abs(v)
 	if av < 0.005 {
-		return "+$0"
+		return lang.Signed("+$0")
 	}
 	sign := "+"
 	if v < 0 {
@@ -96,11 +96,11 @@ func formatCompactSignedUSD(v float64) string {
 	}
 	switch {
 	case av >= 100:
-		return sign + "$" + commas(strconv.FormatFloat(av, 'f', 0, 64))
+		return lang.Signed(sign + "$" + commas(strconv.FormatFloat(av, 'f', 0, 64)))
 	case av >= 10:
-		return sign + "$" + commas(strconv.FormatFloat(av, 'f', 1, 64))
+		return lang.Signed(sign + "$" + commas(strconv.FormatFloat(av, 'f', 1, 64)))
 	default:
-		return sign + "$" + commas(strconv.FormatFloat(av, 'f', 2, 64))
+		return lang.Signed(sign + "$" + commas(strconv.FormatFloat(av, 'f', 2, 64)))
 	}
 }
 
@@ -337,7 +337,7 @@ func (a *application) buildPaperReportDialog(t *ui.Theme, k palette) {
 						ddText := "0.00%"
 						ddCol := t.Text
 						if st.MaxDrawdown >= 0.005 {
-							ddText = fmt.Sprintf("-%.2f%%", st.MaxDrawdown)
+							ddText = lang.Signed(fmt.Sprintf("-%.2f%%", st.MaxDrawdown))
 							ddCol = k.down
 						}
 						tradesSub := lang.T("空仓")

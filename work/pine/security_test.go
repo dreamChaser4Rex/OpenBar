@@ -10,6 +10,41 @@ import (
 	"candle/market"
 )
 
+func TestUnavailableEventRequestsOnlyFailWhenRun(t *testing.T) {
+	s, err := Compile(`//@version=6
+indicator("Event anchors")
+anchor = input.string("Session", options = ["Session", "Earnings", "Dividends", "Splits"])
+isNewPeriod = switch anchor
+    "Session" => timeframe.change("D")
+    "Earnings" => request.earnings(syminfo.tickerid, earnings.actual, barmerge.gaps_on, barmerge.lookahead_on, ignore_invalid_symbol = true)
+    "Dividends" => request.dividends(syminfo.tickerid, dividends.gross, barmerge.gaps_on, barmerge.lookahead_on, ignore_invalid_symbol = true)
+    "Splits" => request.splits(syminfo.tickerid, splits.denominator, barmerge.gaps_on, barmerge.lookahead_on, ignore_invalid_symbol = true)
+    => false
+plot(isNewPeriod ? 1 : 0)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Warnings) != 3 {
+		t.Fatalf("warnings = %v, want one for each unavailable event source", s.Warnings)
+	}
+	bars := []market.Bar{{T: 1, O: 1, H: 1, L: 1, C: 1}}
+	if m := s.Run(nil, bars, nil, 0, Env{}); m.Err != nil {
+		t.Fatalf("default Session anchor failed: %v", m.Err)
+	}
+
+	direct, err := Compile(`//@version=6
+indicator("Unavailable event")
+plot(request.earnings(syminfo.tickerid, earnings.actual))
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := direct.Run(nil, bars, nil, 0, Env{}); m.Err == nil || !strings.Contains(m.Err.Error(), "request.earnings") {
+		t.Fatalf("using unavailable event data should fail explicitly: %v", m.Err)
+	}
+}
+
 // request.security on the chart's market at a longer bar size gives each
 // bar the values of the day it is in, as TradingView does on bars past:
 // with lookahead the day's last, without it the day before's until the

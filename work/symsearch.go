@@ -77,6 +77,8 @@ func sectionLabel(key string) string {
 		return "Biquote"
 	case "exness":
 		return "Exness"
+	case "mt5":
+		return "MT5"
 	}
 	for _, list := range [][]watchSection{sections, oandaSections, bqSections} {
 		if i := slices.IndexFunc(list, func(s watchSection) bool { return s.key == key }); i >= 0 {
@@ -98,6 +100,7 @@ var searchVenues = slices.Concat([]searchVenue{
 	{option{"Bitget", "Bitget"}, "crypto perp"},
 	{option{"Hyperliquid", "Hyperliquid"}, "perp"},
 	{option{"Bitstamp", "Bitstamp"}, "crypto perp"},
+	{option{"Gate", "Gate"}, "crypto perp"},
 	{option{"CME", "CME"}, "futures"},
 	{option{"SHFE", "上期所"}, "futures"},
 	{option{"DCE", "大商所"}, "futures"},
@@ -117,10 +120,13 @@ var searchVenues = slices.Concat([]searchVenue{
 	{option{"PSX", "巴基斯坦证券交易所"}, "pk"},
 	{option{"MOEX", "莫斯科交易所"}, "ru"},
 	{option{"TADAWUL", "沙特交易所"}, "sa"},
+	{option{"DSEBD", "达卡证券交易所"}, "bd"},
 }, europeVenues(), []searchVenue{
 	{option{"Oanda", "Oanda"}, "oanda"},
 	{option{"Biquote", "Biquote"}, "bq"},
 	{option{"Exness", "Exness"}, "exness"},
+	{option{"MT5", "MT5"}, "mt5"},
+	{option{"CRYPTOCAP", "CoinMarketCap"}, "cap"},
 })
 
 // europeVenues are Europe's exchanges, as the filter offers them: London's
@@ -139,6 +145,9 @@ func symbolExchange(sym string) string {
 	}
 	if market.IsExness(sym) {
 		return "Exness"
+	}
+	if market.IsMT5(sym) {
+		return "MT5"
 	}
 	if market.IsBiquote(sym) {
 		return "Biquote"
@@ -269,7 +278,7 @@ func (a *application) exchangeMenu(t *ui.Theme, k palette, field ui.Element) {
 			shown = lang.T(v.label)
 		}
 	}
-	b := ui.ButtonBase().Key("exchange-menu").Style(mygostyle.Height(34), mygostyle.Padding(0, 12, 0, 14), mygostyle.NoShrink(true), mygostyle.Radius(17), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("选择交易所"))
+	b := ui.ButtonBase().Key("exchange-menu").Style(mygostyle.Height(34), mygostyle.Padding(mygostyle.Pad(0, 12, 0, 14).Logical()), mygostyle.NoShrink(true), mygostyle.Radius(17), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("选择交易所"))
 	b.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	open := ui.NewSignal(false)
 	ui.Watch(open.Get, func(value, _ bool) { a.exMenu = value })
@@ -319,6 +328,9 @@ func (a *application) exchangeMenu(t *ui.Theme, k palette, field ui.Element) {
 					if !on {
 						a.set.SearchExchange = key
 						a.save()
+						if key == "MT5" {
+							a.loadMT5()
+						}
 					}
 					open.Set(false)
 					field.Focus()
@@ -350,7 +362,7 @@ func (a *application) pickRow(t *ui.Theme, k palette, sym string) {
 		label += "  " + tag
 	}
 	listed := market.IsListed(sym)
-	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(pickRowH), mygostyle.NoShrink(true), mygostyle.Padding(0, 22, 0, 28), mygostyle.Gap(16), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label)
+	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(pickRowH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 22, 0, 28).Logical()), mygostyle.Gap(16), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label)
 	selected := ui.NewMemo(func() bool { return a.qb.selected.Get() == sym })
 	row.AccessSelected(selected).Style(mygostyle.Dynamic(func() mygostyle.Attr {
 		if selected.Get() {
@@ -453,6 +465,9 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 	}
 	first := !a.symShown
 	a.symShown = true
+	if first {
+		a.loadMT5()
+	}
 	compare := a.symSearchCompare
 	size := c.Size()
 	dialogBase(&a.symSearch, func(backdrop, panel ui.Element) {
@@ -471,7 +486,7 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
 			filters := modelValue(a, func() searchFilter { return a.filter("") })
 			var field ui.Element
-			ui.Row().Key("pick-field").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(70), mygostyle.NoShrink(true), mygostyle.Padding(22, 20, 12, 28), mygostyle.Gap(14), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Row().Key("pick-field").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(70), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(22, 20, 12, 28).Logical()), mygostyle.Gap(14), mygostyle.Align(mygostyle.Center)).Children(func() {
 				ui.Icon(searchIcon).Style(mygostyle.Width(22), mygostyle.Height(22), mygostyle.TextColor(t.TextMuted), mygostyle.NoShrink(true))
 				field = a.searchField(t, k, pickFont)
 				if first {
@@ -518,7 +533,7 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 							sym := cs.Symbol
 							name := a.compareDisplayName(sym)
 							col := modelValue(a, cs.color)
-							ui.Row().Key("cmp-pill-"+sym).Style(mygostyle.Height(26), mygostyle.Padding(0, 4, 0, 8), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(13), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
+							ui.Row().Key("cmp-pill-"+sym).Style(mygostyle.Height(26), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 8).Logical()), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(13), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
 								ui.Box().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(4), mygostyle.NoShrink(true), mygostyle.Background(col))
 								ui.Text(name).Style(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(t.Text), mygostyle.SingleLine(true))
 								x := ui.ButtonBase().Key("cmp-pill-del-"+sym).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(9), mygostyle.Cursor(mygostyle.CursorPointer)).
@@ -543,13 +558,15 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 			type sources struct {
 				gen, all, perps int
 				us, zh, watch   string
+				mt5Loading      bool
+				mt5Err          string
 			}
 			catalogs := modelValue(a, func() sources {
 				var watch string
 				if a.query == "" {
 					watch = strings.Join(a.watchedSymbols(), "\x00")
 				}
-				return sources{a.searchGen, a.allState, a.perpState, a.usAsking, a.zhAsking, watch}
+				return sources{a.searchGen, a.allState, a.perpState, a.usAsking, a.zhAsking, watch, a.mt5Loading, a.mt5Err}
 			})
 			type resultKey struct {
 				filter  searchFilter
@@ -582,15 +599,17 @@ func (a *application) navShortcuts() {
 		}
 
 		a.commandShortcuts()
-		// ⌘/Ctrl and a digit show a tab, as in a browser: 1 to 8 that one, 9 the last.
-		for i, k := range keyShowTab.keys {
-			ui.Shortcut(k.Mods, k.Key, func() {
-				if i == len(keyShowTab.keys)-1 {
-					a.showTab(len(a.tabs) - 1)
-				} else {
-					a.showTab(i)
-				}
-			})
+		if a.chartWindow == a.mainWindow() { // the tabs are its
+			// ⌘/Ctrl and a digit show a tab, as in a browser: 1 to 8 that one, 9 the last.
+			for i, k := range keyShowTab.keys {
+				ui.Shortcut(k.Mods, k.Key, func() {
+					if i == len(keyShowTab.keys)-1 {
+						a.showTab(len(a.tabs) - 1)
+					} else {
+						a.showTab(i)
+					}
+				})
+			}
 		}
 		if block[1] {
 			return

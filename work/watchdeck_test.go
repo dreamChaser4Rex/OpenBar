@@ -17,8 +17,8 @@ import (
 // choose picks path in the menu shown.
 func choose(t *testing.T, tt *ui.Tester, path ...string) {
 	t.Helper()
-	if err := tt.ChooseMenuItem(path...); err != nil {
-		t.Fatalf("%v; the menu has %v", err, tt.Menu())
+	if err := chooseContextMenuItem(tt, path...); err != nil {
+		t.Fatalf("%v; the menu has %v", err, contextMenuLabels(tt))
 	}
 	tt.Frame()
 	tt.Frame()
@@ -349,11 +349,11 @@ func TestWatchDeckEnglish(t *testing.T) {
 	look("flag filter", tt.Texts())
 	press(tt, 0, ui.KeyEscape)
 	rightClick(t, tt, "BTC/USDT")
-	look("row menu", tt.Menu())
-	tt.CloseMenu()
+	look("row menu", contextMenuLabels(tt))
+	closeContextMenu(tt)
 	rightClick(t, tt, "Alpha")
-	look("section menu", tt.Menu())
-	tt.CloseMenu()
+	look("section menu", contextMenuLabels(tt))
+	closeContextMenu(tt)
 	a.startNaming("group", "")
 	tt.Frame()
 	tt.Frame()

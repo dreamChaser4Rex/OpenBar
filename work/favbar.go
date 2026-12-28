@@ -169,7 +169,7 @@ func (a *application) favOn() bool {
 // favShown is whether the bar floats over the charts: on, not kept in the
 // top bar, over the active chart's bars.
 func (a *application) favShown() bool {
-	return a.favOn() && !a.set.FavTop && a.area.W > axisW && len(a.activeCell().bars) > 0
+	return a.chartWindow == a.mainWindow() && a.favOn() && !a.set.FavTop && a.area.W > axisW && len(a.activeCell().bars) > 0
 }
 
 // favRect is the bar in the window, as the last frame laid the charts out;
@@ -199,7 +199,7 @@ func (a *application) favBar(t *ui.Theme, k palette) {
 	ui.Watch(func() placement { return placement{bar.Size().Get(), a.legendLayout.Get()} }, func(_, _ placement) { pos.Set(position()) })
 	bar.Children(func() {
 		a.dragGrip(t, k, "fav-grip", lang.T("拖动常用工具栏"), lang.T("按住拖动，右键可固定到顶栏"), favGrip, toolBtn, 17, func(dx, dy float32) { a.moveFav(dx, dy); pos.Set(position()) }).
-			ContextMenu(a.favPlaceMenu)
+			PopoverMenu(a.favPlaceMenu)
 		a.favButtons(t, k, toolBtn, toolIcon, favTradeW) // as large as the tools' column
 	})
 }
@@ -248,7 +248,7 @@ func (a *application) favButtons(t *ui.Theme, k palette, size, icon, tradeW floa
 		b.Children(func() {
 			ui.Icon(glyph).Style(s.Width(icon), s.Height(icon), s.TextColor(t.Text), s.When(on, s.TextColor(k.accent)))
 		})
-		b.ContextMenu(func(m *ui.Menu) {
+		b.PopoverMenu(func(m *ui.Menu) {
 			m.Item(lang.T("从常用工具栏移除")).OnClick(func() {
 				a.toggleFav(kind)
 			})
@@ -268,7 +268,7 @@ func (a *application) favButtons(t *ui.Theme, k palette, size, icon, tradeW floa
 		ui.Icon(liveTradeIcon).Style(s.Width(icon-4), s.Height(icon-4), s.TextColor(t.Text), ink)
 		ui.Text(lang.T("交易")).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(t.Text), ink, s.SingleLine(true))
 	})
-	trade.ContextMenu(a.favPlaceMenu)
+	trade.PopoverMenu(a.favPlaceMenu)
 	trade.OnClick(func() {
 		a.showRealTradingToolbar()
 		a.publishUI()
@@ -285,7 +285,7 @@ func (a *application) toolWithStar(t *ui.Theme, k palette, tl drawTool) (b ui.El
 		if fav {
 			label, icon, col = lang.T("从常用工具栏移除"), starFillIcon, s.Hex("#f0b90b")
 		}
-		b.ContextMenu(func(m *ui.Menu) {
+		b.PopoverMenu(func(m *ui.Menu) {
 			m.Item(label).OnClick(func() {
 				a.toggleFav(tl.kind)
 			})

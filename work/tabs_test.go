@@ -553,6 +553,33 @@ func quickTab(a *application) {
 	a.choose(a.symbol)
 }
 
+func TestChartTypesArePerChartAndPersistPerTab(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.setLayout("2h")
+	first, second := a.cells[0], a.cells[1]
+	a.on(first, func() { a.setChartType("heikin") })
+	a.on(second, func() { a.setChartType("tpo") })
+
+	quickTab(a)
+	a.setChartType("line")
+	a.save()
+	a.showTab(0)
+	if a.chartType() != "heikin" || a.cells[1].chartType != "tpo" {
+		t.Fatalf("first tab chart types: %q, %q", a.chartType(), a.cells[1].chartType)
+	}
+	a.showTab(1)
+	if a.chartType() != "line" || a.cells[1].chartType != "tpo" {
+		t.Fatalf("second tab chart types: %q, %q", a.chartType(), a.cells[1].chartType)
+	}
+
+	saved := loadSettings(a.file)
+	if saved.Tabs[0].Charts[0].ChartType != "heikin" || saved.Tabs[0].Charts[1].ChartType != "tpo" ||
+		saved.Tabs[1].Charts[0].ChartType != "line" || saved.Tabs[1].Charts[1].ChartType != "tpo" {
+		t.Fatalf("saved tab chart types: %+v", saved.Tabs)
+	}
+}
+
 // TestNewTabKeepsTheLayout: 快速创建 comes with the layout and the charts of
 // the tab shown, its charts its own, so a new chart is one click.
 func TestNewTabKeepsTheLayout(t *testing.T) {

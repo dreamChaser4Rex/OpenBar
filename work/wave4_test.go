@@ -205,7 +205,7 @@ func TestMeasureRuler(t *testing.T) {
 		t.Fatalf("measured %+v; drawings %d, undo %d", r, len(drawings(a)), len(a.undo))
 	}
 	m := a.mapper()
-	lines := a.measureLines(m, r.from, r.to)
+	lines := a.measureLines(m, r.from, r.to, a.chartDecimals(r.from.P))
 	bars := int(math.Round(m.idx(r.to.T) - m.idx(r.from.T)))
 	if len(lines) != 3 || !strings.HasPrefix(lines[0], "+") || !strings.HasSuffix(lines[0], "%)") ||
 		!strings.HasPrefix(lines[1], lang.F("%d 根K线", bars)) || !strings.HasPrefix(lines[2], "成交量 ") {
@@ -405,7 +405,7 @@ func TestObjectTree(t *testing.T) {
 	// From the chart's menu too.
 	click(t, tt, "关闭对象树")
 	tt.RightClickAt(testPoint(win(a, 400, 300)))
-	if err := tt.ChooseMenuItem("对象树…"); err != nil {
+	if err := chooseContextMenuItem(tt, "对象树…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -438,7 +438,7 @@ func lastLabelHeight(tt *ui.Tester, a *application) int {
 
 // 回放 picks a bar, the bars after it washed out under the pointer; a click
 // cuts the chart there and the indicators work from the bars shown. 步进,
-// 退一步, Shift+→, 播放 at a speed and 切到此处 step and cut again; the live
+// 退一步, Shift+→, Shift+←, 播放 at a speed and 切到此处 step and cut again; the live
 // bars go on behind the cut, firing no alert, and 退出回放 shows them all.
 func TestBarReplay(t *testing.T) {
 	a := savedApp(t)
@@ -492,6 +492,8 @@ func TestBarReplay(t *testing.T) {
 	click(t, tt, "步进")
 	click(t, tt, "退一步")
 	press(tt, ui.Shift, ui.KeyRight)
+	press(tt, ui.Shift, ui.KeyRight)
+	press(tt, ui.Shift, ui.KeyLeft)
 	if r.cut != at+2 || len(a.bars) != at+3 || math.Abs(maNow()-smaOf(a, period)) > 1e-6 {
 		t.Fatalf("stepped to %d, %d bars", r.cut, len(a.bars))
 	}
@@ -639,6 +641,19 @@ func TestWave4TopBarFits(t *testing.T) {
 					}
 				}
 				row = append(row, r)
+				if width >= 1320 && (label == "指标" || label == "警报" || label == "回放") && r.W > 50 {
+					t.Errorf("%d wide: %s still shows its word in a %.0fpx button", width, label, r.W)
+				}
+			}
+			indicator, _ := tt.Find("指标")
+			alert, _ := tt.Find("警报")
+			replay, _ := tt.Find("回放")
+			camera, _ := tt.Find("图表截图")
+			if indicator.X >= alert.X || alert.X >= replay.X || replay.X >= camera.X {
+				t.Errorf("%d wide: action icons are not grouped immediately before the camera", width)
+			}
+			if gap := camera.X - (replay.X + replay.W); gap > 16 {
+				t.Errorf("%d wide: replay is %.0fpx from the camera", width, gap)
 			}
 			state := map[bool]string{false: "实时", true: "回放中"}[replaying]
 			if r, ok := tt.Find(state); !ok || r.X+r.W > float32(width) {
@@ -650,9 +665,6 @@ func TestWave4TopBarFits(t *testing.T) {
 			}
 			if next, _ := tt.Find("图表截图"); next.X-(last.X+last.W) < dragRoom {
 				t.Errorf("%d wide: %v left to drag the window by", width, next.X-(last.X+last.W))
-			}
-			if r, _ := tt.Find("回放"); width >= 1320 && r.W < 44 {
-				t.Errorf("%d wide: 回放 without its word", width)
 			}
 		}
 		tt.Resize(1320, 820)
@@ -833,7 +845,7 @@ func TestWave4English(t *testing.T) {
 	look("measure")
 	tt.RightClickAt(testPoint(win(a, 400, 250)))
 	look("chart menu")
-	tt.CloseMenu()
+	closeContextMenu(tt)
 	a.clearRuler()
 	click(t, tt, "Object tree")
 	look("object tree")

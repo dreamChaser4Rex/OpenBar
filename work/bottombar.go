@@ -56,7 +56,7 @@ func (a *application) bottomBar(t *ui.Theme, k palette) {
 	if !a.set.DrawTools {
 		pad += toolsFoldW
 	}
-	row := ui.Row().Key("bottom-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(bottomBarH), mygostyle.NoShrink(true), mygostyle.Padding(0, 6, 0, pad), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0))
+	row := ui.Row().Key("bottom-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(bottomBarH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 6, 0, pad).Logical()), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0))
 	zone := ui.NewSignal(a.set.Chart.Zone)
 	clockWidth := ui.NewMemo(func() float32 {
 		zone.Get()
@@ -64,7 +64,7 @@ func (a *application) bottomBar(t *ui.Theme, k palette) {
 	})
 	row.Children(func() {
 		if !a.set.DrawTools {
-			a.toolsToggle(t, k).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Width(toolsFoldW))
+			a.toolsToggle(t, k).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.InsetStart(0), mygostyle.Top(0), mygostyle.Width(toolsFoldW))
 		}
 		used := pad + 6 + 15 + 28
 		for _, preset := range rangePresets {
@@ -113,7 +113,7 @@ func (a *application) rangeFits(p rangePreset) bool {
 	}
 	end := time.UnixMilli(bars[n-1].T).In(a.set.Chart.loc())
 	from := p.start(end).UnixMilli()
-	if a.set.Chart.Type == "renko" && bars[0].T <= from {
+	if a.chartType() == "renko" && bars[0].T <= from {
 		i0 := sort.Search(n, func(i int) bool { return bars[i].T >= from })
 		if n-i0 >= 2 {
 			return true
@@ -150,7 +150,7 @@ func (a *application) seekPending() {
 	bars, _ := a.displayBars()
 	if a.loading || len(bars) == 0 || a.plotW <= 0 {
 		if a.err != "" {
-			a.pendingFit, a.gotoAt = "", 0
+			a.pendingFit, a.gotoAt, a.pendingLookbackDays = "", 0, 0
 		}
 		return
 	}
@@ -161,6 +161,30 @@ func (a *application) seekPending() {
 	if a.gotoAt != 0 {
 		a.seekDate()
 	}
+	if a.pendingLookbackDays > 0 {
+		a.seekLookback()
+	}
+}
+
+func (a *application) seekLookback() {
+	days := a.pendingLookbackDays
+	bars, _ := a.displayBars()
+	if days <= 0 || a.loading || len(bars) == 0 || a.plotW <= 0 {
+		return
+	}
+	end := time.UnixMilli(bars[len(bars)-1].T).In(a.set.Chart.loc())
+	start := end.AddDate(0, 0, -days).UnixMilli()
+	i0 := sort.Search(len(bars), func(i int) bool { return bars[i].T >= start })
+	a.view.spacing = min(max(a.plotW/(float32(len(bars)-i0)+a.home()), minSpacing), a.widest())
+	a.view.offset = a.home()
+	a.clampView(&a.view, a.plotW, len(bars))
+	a.scale = prices{}
+	a.syncTime()
+	if bars[0].T > start && !a.atStart {
+		a.loadOlder()
+		return
+	}
+	a.pendingLookbackDays = 0
 }
 
 // seekDate centers the bar holding gotoAt. One older than the bars loaded

@@ -92,6 +92,47 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+func TestTimeTradingDaySeriesAndCalendarChanges(t *testing.T) {
+	s, err := Compile(`//@version=6
+indicator("Trading day")
+plot(time_tradingday)
+plot(time_tradingday[1])
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC).UnixMilli()
+	second := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC).UnixMilli()
+	day1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	day2 := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC).UnixMilli()
+	days := map[int64]int64{first: day1, second: day2}
+	env := Env{IntervalMs: 3_600_000, Period: "60", Loc: time.UTC, TradingDay: func(t int64) int64 { return days[t] }}
+	bars := []market.Bar{{T: first, O: 1, H: 2, L: 0, C: 1}, {T: second, O: 1, H: 2, L: 0, C: 1}}
+	m := s.Run(nil, bars, nil, 0, env)
+	if m.Err != nil {
+		t.Fatal(m.Err)
+	}
+	if got := int64(m.Plots[0][1]); got != day2 {
+		t.Fatalf("time_tradingday = %d, want %d", got, day2)
+	}
+	if got := int64(m.Plots[1][1]); got != day1 {
+		t.Fatalf("time_tradingday[1] = %d, want %d", got, day1)
+	}
+	if !math.IsNaN(m.Plots[1][0]) {
+		t.Fatalf("time_tradingday[1] on first bar = %v, want na", m.Plots[1][0])
+	}
+
+	changed := env
+	changed.TradingDay = func(t int64) int64 { return days[t] + 86_400_000 }
+	m = s.Run(m, bars, nil, 0, changed)
+	if m.Err != nil {
+		t.Fatal(m.Err)
+	}
+	if m.lastFrom != 0 || int64(m.Plots[0][1]) != day2+86_400_000 {
+		t.Fatalf("changed trading-day calendar was not reevaluated: from %d, value %v", m.lastFrom, m.Plots[0][1])
+	}
+}
+
 // What OpenBar does not draw is skipped, with a warning, not an error.
 func TestSkipsDrawings(t *testing.T) {
 	s, m := run(t, `//@version=5
@@ -664,5 +705,56 @@ plot(close, color=color.new(chart.fg_color, 0))`, closes(1, 2, 3))
 	labels := m.Labels()
 	if len(labels) != 1 || labels[0].Color != 0x131722ff || labels[0].TextColor != 0xffffffff || m.PlotColors[0][0] != labels[0].TextColor {
 		t.Fatalf("default chart colors: %+v, plot %v", labels, m.PlotColors[0])
+	}
+}
+
+func TestChartIsHeikinAshi(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("Chart type")
+plot(chart.is_heikinashi ? 1 : 0)`, closes(1, 2, 3))
+	checkPlot(t, m, 0, 0, 0, 0)
+}
+
+func TestStringCastOfDrawingStyle(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("String cast")
+plot(str.length(string(line.style_solid)))`, closes(1))
+	checkPlot(t, m, 0, 5)
+}
+
+func TestNaOnString(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("String na")
+text = "label"
+plot(na(text) ? 1 : 0)`, closes(1))
+	checkPlot(t, m, 0, 0)
+}
+
+func TestPlotLineStyle(t *testing.T) {
+	s, err := Compile(`//@version=6
+indicator("Dashed plot")
+mode = input.string("Dashed", options = ["Solid", "Dashed"])
+getStyle(mode) =>
+    switch mode
+        "Solid" => plot.linestyle_solid
+        "Dashed" => plot.linestyle_dashed
+plot(close, linestyle = getStyle(mode))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := s.Run(nil, closes(1), nil, 0, Env{IntervalMs: 3_600_000, Period: "60", Loc: time.UTC})
+	if m.Err != nil {
+		t.Fatal(m.Err)
+	}
+	if got := m.PlotLineStyle[0]; got != LineDashed {
+		t.Fatalf("plot line style = %d, want %d", got, LineDashed)
+	}
+	for _, src := range []string{
+		"indicator(\"Invalid plot style\")\nplot(close, linestyle = 99)",
+		"indicator(\"Invalid plot style\")\nplot(close, linestyle = \"invalid\")",
+	} {
+		if _, err := Compile(src); err == nil {
+			t.Errorf("invalid plot linestyle compiled: %s", src)
+		}
 	}
 }

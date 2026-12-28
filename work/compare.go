@@ -349,7 +349,7 @@ func (a *application) fetchCompare(cs *compareSeries) {
 			if c.chartEl.Valid() {
 				c.legendRevision.Update(func(v uint64) uint64 { return v + 1 })
 			}
-			if err != nil {
+			if err != nil && len(bars) == 0 {
 				cs.Err = shorten(errText(err), 120)
 				stop()
 				cs.stop = nil
@@ -358,16 +358,16 @@ func (a *application) fetchCompare(cs *compareSeries) {
 			}
 			if len(cs.Bars) == 0 || len(bars) == 0 || bars[0].T > cs.Bars[len(cs.Bars)-1].T {
 				cs.Bars = slices.Clone(bars)
-				cs.AtStart = len(bars) < 1000
+				cs.AtStart = err == nil && len(bars) < 1000
 			} else {
 				cs.Bars, _ = merge(cs.Bars, bars)
-				if len(bars) < 1000 && bars[0].T <= cs.Bars[0].T {
+				if err == nil && len(bars) < 1000 && bars[0].T <= cs.Bars[0].T {
 					cs.AtStart = true
 				}
 			}
 			cs.Err = ""
 		})
-		if err != nil {
+		if err != nil && len(bars) == 0 {
 			return
 		}
 		pause := time.Second
@@ -394,7 +394,7 @@ func (a *application) fetchCompare(cs *compareSeries) {
 			case <-time.After(pause):
 			}
 			pause = min(pause*2, 30*time.Second)
-			if got, err := feed.Klines(ctx, sym, iv, 0, 1000); err == nil && len(got) > 0 {
+			if got, err := feed.Klines(ctx, sym, iv, 0, 1000); len(got) > 0 {
 				if ctx.Err() != nil {
 					return
 				}
@@ -404,7 +404,7 @@ func (a *application) fetchCompare(cs *compareSeries) {
 					}
 					if len(cs.Bars) == 0 || got[0].T > cs.Bars[len(cs.Bars)-1].T {
 						cs.Bars = slices.Clone(got)
-						cs.AtStart = len(got) < 1000
+						cs.AtStart = err == nil && len(got) < 1000
 						return
 					}
 					cs.Bars, _ = merge(cs.Bars, got)
@@ -453,7 +453,9 @@ func (a *application) loadOlderCompares() {
 				cs.Older = false
 				if err != nil {
 					cs.OlderFailed = time.Now()
-					return
+					if len(got) == 0 {
+						return
+					}
 				}
 				if len(got) == 0 {
 					cs.AtStart = true
@@ -464,7 +466,7 @@ func (a *application) loadOlderCompares() {
 					prevFirst = cs.Bars[0].T
 				}
 				cs.Bars, _ = merge(slices.Clone(got), cs.Bars)
-				if len(got) < 1000 || (len(cs.Bars) > 0 && cs.Bars[0].T >= prevFirst) {
+				if err == nil && len(got) < 1000 || (len(cs.Bars) > 0 && cs.Bars[0].T >= prevFirst) {
 					cs.AtStart = true
 				}
 			})
@@ -571,8 +573,7 @@ func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries
 	if cs.Err != "" {
 		row.Tooltip(cs.Err)
 	}
-	hovered := ui.NewSignal(false)
-	row.OnHover(hovered.Set)
+	hovered := owner.legendHover(row, "cmp-"+sym)
 	row.Style(s.Hover(s.Background(a.set.Chart.Background.or(k.bg)), s.BorderWidth(1), s.BorderColor(k.line)))
 	row.Children(func() {
 		col := cs.color()
@@ -581,7 +582,7 @@ func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries
 			dotCol, nameCol = col.Alpha(0.35), t.TextMuted.Alpha(0.6)
 		}
 		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.NoShrink(true), s.Background(dotCol))
-		fixedText(ui.Span{Text: name, Style: s.Of(s.FontSize(12), s.FontWeight(500), s.TextColor(nameCol))}).Style(s.Margin(0, 2, 0, 0))
+		fixedText(ui.Span{Text: name, Style: s.Of(s.FontSize(12), s.FontWeight(500), s.TextColor(nameCol))}).Style(s.Margin(s.Pad(0, 2, 0, 0).Logical()))
 		ui.Show(func() bool { return hovered.Get() || cs.Hidden }, func() {
 			if cs.Hidden {
 				legendButton(t, k, "cmp-eye-"+sym, "显示对比", eyeOffIcon).OnClick(func() {

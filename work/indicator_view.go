@@ -100,10 +100,10 @@ func (a *application) deleteIndicator(id int64) {
 // indicatorsButton opens the list of indicators to add.
 func (a *application) indicatorsButton(t *ui.Theme, k palette) {
 	pad := float32(10)
-	if a.bar.fold >= foldWords {
+	if a.bar.fold >= foldCompact {
 		pad = 7
 	}
-	b := ui.Row().Key("indicators").Style(mygostyle.Height(28), mygostyle.Padding(0, pad), mygostyle.Margin(0, 4, 0, 6), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("指标")).Tooltip(lang.T("添加指标"))
+	b := ui.Row().Key("indicators").Style(mygostyle.Height(28), mygostyle.Padding(0, pad), mygostyle.Margin(mygostyle.Pad(0, 4, 0, 6).Logical()), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("指标")).Tooltip(lang.T("添加指标"))
 	switch {
 	case a.indList:
 		b.Style(mygostyle.Background(k.chosen))
@@ -112,9 +112,6 @@ func (a *application) indicatorsButton(t *ui.Theme, k palette) {
 	}
 	b.Children(func() {
 		ui.Icon(fxIcon).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.TextColor(t.Text))
-		if a.bar.fold < foldWords {
-			fixedText(ui.Span{Text: lang.T("指标"), Style: mygostyle.Of(mygostyle.FontSize(13.5), mygostyle.FontWeight(500), mygostyle.TextColor(t.Text))})
-		}
 	})
 	b.OnClick(func() {
 		a.indList, a.indFocus, a.indQuery = true, true, ""
@@ -128,56 +125,60 @@ func (a *application) indicatorsButton(t *ui.Theme, k palette) {
 func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], height float32) {
 	cl := a.cell
 	i := index.Peek()
-	title, values := a.legendSpans(k, i)
-	legend := a.fitLegend(ui.Column().Key("legend").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(8), mygostyle.Left(10), mygostyle.Gap(2)).PassThrough(true))
+	mainH, panes := a.layout(height - timeH)
 	picking := modelValue(a, func() bool { return cl.replay.picking })
-	legend.IgnoreInput(picking)
-	ui.Watch(legend.Size().Get, func(_, _ ui.Size) {
-		b := legend.Bounds()
-		chart := cl.chartEl.Bounds()
-		bounds := ui.Rect{X: b.X - chart.X, Y: b.Y - chart.Y, W: b.W, H: b.H}
-		if cl.legendBox != bounds {
-			cl.legendBox = bounds
-			a.legendLayout.Update(func(v int) int { return v + 1 })
-		}
-	})
-	legend.Children(func() {
-		if len(title) > 0 {
-			ui.Row().Style(mygostyle.Gap(6), mygostyle.Margin(0, 0, 2, 4), mygostyle.Align(mygostyle.Center)).PassThrough(true).Children(func() {
-				if a.set.Chart.Logo {
-					a.symIcon(a.symbol, 20).PassThrough(true)
-				}
-				ui.Spans(func() (title []ui.Span) {
-					cl.dataRevision.Get()
-					a.on(cl, func() { title, _ = a.legendSpans(k, cl.hoveredBar.Peek()) })
-					return
-				}).Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true)).PassThrough(true)
-			})
-		}
-		if len(values) > 0 {
-			a.legendReadout(func(i int) []ui.Span { _, spans := a.legendSpans(k, i); return spans }).Style(mygostyle.Margin(0, 0, 2, 4))
-		}
-		for _, cs := range a.compares {
-			a.compareLegendRow(t, k, cs, i)
-		}
-		over := 0
-		for j := range a.indicators {
-			if a.indicators[j].hiddenOnInterval(a.currentInterval()) {
-				continue
+	if mainH > 0 {
+		title, values := a.legendSpans(k, i)
+		legend := a.fitLegend(ui.Column().Key("legend").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(8), mygostyle.Left(10), mygostyle.Gap(2)).PassThrough(true))
+		legend.IgnoreInput(picking)
+		ui.Watch(legend.Size().Get, func(_, _ ui.Size) {
+			b := legend.Bounds()
+			chart := cl.chartEl.Bounds()
+			bounds := ui.Rect{X: b.X - chart.X, Y: b.Y - chart.Y, W: b.W, H: b.H}
+			if cl.legendBox != bounds {
+				cl.legendBox = bounds
+				a.legendLayout.Update(func(v int) int { return v + 1 })
 			}
-			if kind, ok := kindOf(a.indicators[j].Kind); ok && !kind.pane {
-				over++
-				if !a.indCollapsed {
-					a.legendRow(t, k, &a.indicators[j], kind, i, false, nil)
-					a.switches(t, k, &a.indicators[j], kind)
+		})
+		legend.Children(func() {
+			if len(title) > 0 {
+				ui.Row().Style(mygostyle.Gap(6), mygostyle.Margin(mygostyle.Pad(0, 0, 2, 4).Logical()), mygostyle.Align(mygostyle.Center)).PassThrough(true).Children(func() {
+					if a.set.Chart.Logo {
+						a.symIcon(a.symbol, 20).PassThrough(true)
+					}
+					ui.Spans(func() (title []ui.Span) {
+						cl.dataRevision.Get()
+						a.on(cl, func() { title, _ = a.legendSpans(k, cl.hoveredBar.Peek()) })
+						return
+					}).Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true)).PassThrough(true)
+				})
+			}
+			if len(values) > 0 {
+				a.legendReadout(func(i int) []ui.Span { _, spans := a.legendSpans(k, i); return spans }).Style(mygostyle.Margin(mygostyle.Pad(0, 0, 2, 4).Logical()))
+			}
+			for _, cs := range a.compares {
+				a.compareLegendRow(t, k, cs, i)
+			}
+			over := 0
+			for j := range a.indicators {
+				if a.indicators[j].hiddenOnInterval(a.currentInterval()) {
+					continue
+				}
+				if kind, ok := kindOf(a.indicators[j].Kind); ok && !kind.pane {
+					over++
+					if !a.indCollapsed {
+						a.legendRow(t, k, &a.indicators[j], kind, i, false, nil)
+						a.switches(t, k, &a.indicators[j], kind)
+					}
 				}
 			}
-		}
-		if over > 0 {
-			a.legendFold(t, k, over)
-		}
-	})
-	_, panes := a.layout(height - timeH)
+			if over > 0 {
+				a.legendFold(t, k, over)
+			}
+		})
+	} else {
+		cl.legendBox = ui.Rect{}
+	}
 	dragging := ui.NewSignal(false)
 	for _, pn := range panes {
 		ind := &a.indicators[pn.idx]
@@ -264,7 +265,7 @@ func (a *application) switches(t *ui.Theme, k palette, ind *indicator, kind *ind
 	if !ind.Toggles || len(kind.switches()) == 0 {
 		return
 	}
-	ui.Column().Key(fmt.Sprintf("switches-%d", ind.ID)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Margin(0, 0, 4, 8), mygostyle.Padding(4, 10), mygostyle.Gap(2), mygostyle.Radius(6), mygostyle.Background(a.set.Chart.Background.or(k.bg).Alpha(0.92)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
+	ui.Column().Key(fmt.Sprintf("switches-%d", ind.ID)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Margin(mygostyle.Pad(0, 0, 4, 8).Logical()), mygostyle.Padding(4, 10), mygostyle.Gap(2), mygostyle.Radius(6), mygostyle.Background(a.set.Chart.Background.or(k.bg).Alpha(0.92)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
 		group := ""
 		for _, p := range kind.switches() {
 			pd := kind.params[p]
@@ -302,8 +303,15 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 	if drag {
 		row.Drag(paneDrag{id}).Style(mygostyle.Cursor(mygostyle.CursorGrab)).Tooltip(lang.T("拖动可上下调整副图顺序"))
 	}
-	hovered := ui.NewSignal(false)
-	row.OnHover(hovered.Set)
+	if kind.stacks() {
+		row.ContextMenu(func(m *ui.Menu) {
+			a.on(owner, func() { a.stackMoveMenu(m, a.indicatorStack(), id, a.restackIndicator) })
+			m.Separator()
+			m.Item(lang.T("指标设置")).ID("settings").OnClick(func() { a.on(owner, func() { a.openIndicator(id) }) })
+			m.Item(lang.T("删除指标")).ID("delete").OnClick(func() { a.on(owner, func() { a.deleteIndicator(id) }) })
+		})
+	}
+	hovered := owner.legendHover(row, fmt.Sprintf("ind-%d", id))
 	row.Style(mygostyle.Hover(mygostyle.Background(a.set.Chart.Background.or(k.bg)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)))
 	row.Children(func() {
 		name := t.Text
@@ -320,13 +328,13 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			if short := shorten(param, legendInputs); showInputs && short != "" {
 				title = append(title, span(" "+short, 12, t.TextMuted, 0))
 			}
-			fixedText(title...).Style(mygostyle.Margin(0, 4, 0, 0)).IgnoreInput(drag)
+			fixedText(title...).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).IgnoreInput(drag)
 		}
 		var s *series
 		if !ind.Hidden && kind.broken == "" && kind.key != "vpvr" {
 			s = a.seriesFor(ind)
 			if kind.script != nil && kind.script.IsStrategy && s != nil && s.vm != nil && s.vm.Strategy != nil {
-				a.strategyLegendPill(t, k, id, kind, s.vm.Strategy)
+				a.strategyLegendPill(t, k, id, kind, a.strategyShown(ind, s.vm.Strategy))
 			}
 		}
 		// Why the script stopped on the chart's data and inputs as they are
@@ -345,16 +353,16 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		})
 		switch {
 		case kind.broken != "":
-			fixedText(span(shorten(kind.broken, 48), 12, k.down, 0)).Style(mygostyle.Margin(0, 4, 0, 0))
+			fixedText(span(shorten(kind.broken, 48), 12, k.down, 0)).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical()))
 		case kind.script != nil && !ind.Hidden:
 			ui.Dynamic(func() {
 				if why := stopped.Get(); why != "" {
-					fixedText(span(shorten(why, 48), 12, k.down, 0)).Style(mygostyle.Margin(0, 4, 0, 0)).Tooltip(why)
+					fixedText(span(shorten(why, 48), 12, k.down, 0)).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).Tooltip(why)
 				}
 			})
 		case kind.live != nil && !ind.Hidden:
 			cl := a.cell
-			ui.Text(func() (hint string) { cl.dataRevision.Get(); a.on(cl, func() { hint, _ = a.liveHint(kind) }); return }).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.Margin(0, 4, 0, 0))
+			ui.Text(func() (hint string) { cl.dataRevision.Get(); a.on(cl, func() { hint, _ = a.liveHint(kind) }); return }).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical()))
 		}
 		ui.Show(func() bool { return hovered.Get() || ind.Hidden }, func() {
 			label, icon := "隐藏指标", eyeIcon
@@ -400,28 +408,26 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			s := a.seriesFor(ind)
 			if kind.key == "vpvr" {
 				var spans []ui.Span
-				_, _, _, showVA := vpvrParams(ind)
+				_, showPOC, showVA := vpvrShows(ind, kind)
 				pocCol, vaCol := ind.color(kind, 1), ind.color(kind, 2)
 				var prof vpvrProfile
 				if from, to, ok := a.visibleSpan(); ok {
 					prof = a.vpvrProfile(ind, from, to)
 				}
-				if len(prof.Bins) > 0 {
-					spans = append(spans, span("POC "+a.valueTextPrec(kind, prof.POC, ind.precision(kind)), 12, pocCol, 0))
-					if showVA {
-						spans = append(spans,
-							span("  VAH "+a.valueTextPrec(kind, prof.VAH, ind.precision(kind)), 12, vaCol, 0),
-							span("  VAL "+a.valueTextPrec(kind, prof.VAL, ind.precision(kind)), 12, vaCol, 0),
-						)
+				value := func(v float64) string {
+					if len(prof.Bins) == 0 {
+						return "—"
 					}
-				} else {
-					spans = append(spans, span("POC —", 12, pocCol, 0))
-					if showVA {
-						spans = append(spans,
-							span("  VAH —", 12, vaCol, 0),
-							span("  VAL —", 12, vaCol, 0),
-						)
-					}
+					return a.valueTextPrec(kind, v, ind.precision(kind))
+				}
+				if showPOC {
+					spans = append(spans, span("POC "+value(prof.POC), 12, pocCol, 0))
+				}
+				if showVA {
+					spans = append(spans,
+						span("  VAH "+value(prof.VAH), 12, vaCol, 0),
+						span("  VAL "+value(prof.VAL), 12, vaCol, 0),
+					)
 				}
 				return spans
 			}
@@ -491,7 +497,7 @@ func (a *application) legendFold(t *ui.Theme, k palette, n int) {
 	if a.indCollapsed {
 		label, angle = "展开指标", 90
 	}
-	b := ui.ButtonBase().Key("ind-fold").Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Height(20), mygostyle.Padding(0, 5, 0, 5), mygostyle.Gap(4), mygostyle.Margin(0, 0, 0, 4), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Background(a.set.Chart.Background.or(k.bg).Alpha(0.85)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T(label)).Tooltip(lang.T(label))
+	b := ui.ButtonBase().Key("ind-fold").Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Height(20), mygostyle.Padding(0, 5, 0, 5), mygostyle.Gap(4), mygostyle.Margin(mygostyle.Pad(0, 0, 0, 4).Logical()), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Background(a.set.Chart.Background.or(k.bg).Alpha(0.85)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T(label)).Tooltip(lang.T(label))
 	b.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	b.Children(func() {
 		ui.Icon(chevronIcon).Style(mygostyle.Width(11), mygostyle.Height(11), mygostyle.TextColor(t.TextMuted), mygostyle.Rotate(angle))
@@ -503,6 +509,36 @@ func (a *application) legendFold(t *ui.Theme, k palette, n int) {
 		a.indCollapsed = !a.indCollapsed
 		a.save()
 	})
+}
+
+// legendHover is whether the pointer is over row, the legend's row key. A
+// rebuilt legend makes its rows anew: the one under the pointer starts with
+// its buttons, or it would be too short to reach the pointer again.
+func (cl *cell) legendHover(row ui.Element, key string) *ui.Signal[bool] {
+	held := cl.legendRow == key
+	hovered := ui.NewSignal(held)
+	set := func(in bool) {
+		hovered.Set(in)
+		if in {
+			cl.legendRow = key
+		} else if cl.legendRow == key {
+			cl.legendRow = ""
+		}
+	}
+	row.OnHover(set).OnPointerMove(func(x, y float32) {
+		r := row.Bounds()
+		cl.legendPointer = ui.Point{X: r.X + x, Y: r.Y + y}
+	})
+	ui.Watch(row.Size().Get, func(size, _ ui.Size) {
+		if size.Width == 0 { // not laid out yet
+			return
+		}
+		if held && !row.Bounds().Contains(cl.legendPointer) { // the row moved away
+			set(false)
+		}
+		held = false
+	})
+	return hovered
 }
 
 func legendButton(t *ui.Theme, k palette, key, label string, icon *ui.SVG) ui.Element {
@@ -522,20 +558,28 @@ var movingPanel *struct {
 	size   ui.Reader[ui.Size]
 }
 
+// popupKey is a popup of a window: the toolbar's, say, is in each. A nil
+// window is a panel's.
+type popupKey struct {
+	open   *bool
+	window *chartWindow
+}
+
 func (a *application) popup(open *bool) *ui.Signal[bool] {
 	if a.popupSignals == nil {
-		a.popupSignals = make(map[*bool]*ui.Signal[bool])
+		a.popupSignals = make(map[popupKey]*ui.Signal[bool])
 	}
-	s := ui.NewSignal(*open)
-	a.popupSignals[open] = s
+	key := popupKey{open, a.readerWindow()}
+	s := ui.NewSignal(*open && (key.window == nil || key.window == a.front))
+	a.popupSignals[key] = s
 	ui.Watch(s.Get, func(v, _ bool) {
-		if a.popupSignals[open] == s {
+		if a.popupSignals[key] == s {
 			*open = v
 		}
 	})
 	ui.OnCleanup(func() {
-		if a.popupSignals[open] == s {
-			delete(a.popupSignals, open)
+		if a.popupSignals[key] == s {
+			delete(a.popupSignals, key)
 		}
 	})
 	return s
@@ -543,8 +587,10 @@ func (a *application) popup(open *bool) *ui.Signal[bool] {
 
 func (a *application) setPopup(open *bool, value bool) {
 	*open = value
-	if s := a.popupSignals[open]; s != nil {
-		s.Set(value)
+	for _, w := range []*chartWindow{a.front, nil} {
+		if s := a.popupSignals[popupKey{open, w}]; s != nil {
+			s.Set(value)
+		}
 	}
 }
 
@@ -586,7 +632,7 @@ func clampTo(v, lo, hi float32) float32 {
 // both in Chinese and said in the language shown. Dragging it moves the
 // dialogBase it is in.
 func dialogHeader(t *ui.Theme, k palette, title, closeLabel string, close func()) {
-	h := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(56), mygostyle.NoShrink(true), mygostyle.Padding(0, 14, 0, 24), mygostyle.Align(mygostyle.Center))
+	h := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(56), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 14, 0, 24).Logical()), mygostyle.Align(mygostyle.Center))
 	if p := movingPanel; p != nil {
 		h.Style(mygostyle.Cursor(mygostyle.CursorMove))
 		onHandleDrag(h, func(dx, dy float32) {
@@ -747,7 +793,7 @@ func (a *application) indicatorsDialog(t *ui.Theme, k palette) {
 		owner := a.cell
 		hits := func() []*indKind { return a.indHits(a.indPage, a.indQuery) }
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
-			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(22, 20, 0, 28), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(22, 20, 0, 28).Logical()), mygostyle.Align(mygostyle.Center)).Children(func() {
 				ui.Text(lang.T("指标")).Style(mygostyle.FontSize(22), mygostyle.FontWeight(700), mygostyle.Grow(1), mygostyle.SingleLine(true))
 				x := ui.ButtonBase().Key("关闭指标列表").Style(mygostyle.Width(34), mygostyle.Height(34), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(8), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("关闭指标列表"))
 				x.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
@@ -810,7 +856,7 @@ func (a *application) indicatorsDialog(t *ui.Theme, k palette) {
 				a.indIdx = min(a.indIdx, max(0, len(hits)-1))
 				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
 					ui.ScrollView().Key("ind-nav").Style(mygostyle.Width(220), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true)).Children(func() {
-						ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, 8, 16, 20)).Children(func() {
+						ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(4, 8, 16, 20).Logical())).Children(func() {
 							a.indNavGroup(t, "个人")
 							for _, p := range []string{indPageFav, indPageMine, indPageTpl} {
 								a.indNavItem(t, k, p, searching)
@@ -822,7 +868,7 @@ func (a *application) indicatorsDialog(t *ui.Theme, k palette) {
 							}
 						})
 					})
-					ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(0, 20, 0, 8)).Children(func() {
+					ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(0, 20, 0, 8).Logical())).Children(func() {
 						a.indPane(t, k, hits, searching)
 					})
 				})
@@ -1067,6 +1113,10 @@ func (a *application) openIndicator(id int64) {
 	defer a.publishUI()
 	if ind := a.indicatorByID(id); ind != nil {
 		a.indEdit, a.indBefore, a.indDialog, a.indEditing, a.indTab = id, cloneIndicator(*ind), true, true, 0
+		if kind, ok := kindOf(ind.Kind); ok && strategyKindUsable(kind) && a.stratID != id {
+			a.stratID = id // its settings show the report's figures
+			a.refreshIndicator()
+		}
 	}
 }
 
@@ -1111,10 +1161,28 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 	a.indTab = min(max(a.indTab, 0), len(indTabs)-1)
 	reset := ui.NewSignal(0)
 	tabValue := ui.NewSignal(a.indTab)
+	strategy := strategyKindUsable(kind)
+	said := ui.NewSignal("") // how the last import or export went
 	dialogBase(&a.indDialog, func(backdrop, panel ui.Element) {
 		backdrop.Style(mygostyle.Background(mygostyle.RGBA(0, 0, 0, 0.45)))
 		const headerH, tabsH, footerH = 56, 40, 64
 		height := func() float32 { return min(640, size.Get().Height-48) }
+		saidH := func() float32 {
+			switch s := said.Get(); {
+			case s == "" || indTabs[tabValue.Get()] != "输入":
+				return 0
+			case strings.Contains(s, "\n"):
+				return 76
+			}
+			return 44
+		}
+		pageH := func() float32 {
+			h := height() - headerH - tabsH - footerH - 2 - saidH()
+			if strategy {
+				h -= strategyFiguresH
+			}
+			return max(0, h)
+		}
 
 		panel.Style(mygostyle.Width(540), mygostyle.MaxHeight(height), mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(lang.F("%s 设置", kind.short))
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
@@ -1125,12 +1193,35 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 			}
 			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(tabsH), mygostyle.NoShrink(true), mygostyle.Padding(0, 24, 6, 24)).Children(func() {
 				ui.Tabs(tabValue, shown...).OnChange(func() { a.indTab = tabValue.Peek() }).Key("indicator-tabs")
+				if strategy {
+					ui.Box().Style(mygostyle.Grow(1))
+					ui.Show(func() bool { return indTabs[tabValue.Get()] == "输入" }, func() {
+						ui.Row().Style(mygostyle.Gap(8), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center)).Children(func() {
+							ui.Button(lang.T("导入 CSV")).Tooltip(lang.T("从 CSV 文件填入参数")).OnClick(func() {
+								if s := a.importStrategyInputs(kind, ind); s != "" {
+									said.Set(s)
+									reset.Update(func(rev int) int { return rev + 1 })
+								}
+							})
+							ui.Button(lang.T("导出 CSV")).Tooltip(lang.T("把现在的参数存成 CSV 文件")).OnClick(func() {
+								if s := a.exportStrategyInputs(kind, ind); s != "" {
+									said.Set(s)
+								}
+							})
+						})
+					})
+				}
+			})
+			ui.Show(func() bool { return saidH() > 0 }, func() {
+				ui.ScrollView().Key("inputs-said").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(saidH), mygostyle.NoShrink(true), mygostyle.Background(k.field)).Children(func() {
+					ui.Text(said.Get).Style(mygostyle.FontSize(12), mygostyle.Padding(8, 24))
+				})
 			})
 			ui.Dynamic(func() {
 				reset.Get()
 				tab := indTabs[tabValue.Get()]
-				ui.ScrollView().Key("ind-settings-"+id+"-"+tab).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.MaxHeight(func() float32 { return max(0, height()-headerH-tabsH-footerH-2) })).Children(func() {
-					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 28, 16, 24)).Children(func() {
+				ui.ScrollView().Key("ind-settings-"+id+"-"+tab).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.MaxHeight(pageH)).Children(func() {
+					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(0, 28, 16, 24).Logical())).Children(func() {
 						switch tab {
 						case "输入":
 							a.indicatorInputsPage(t, kind, ind, id)
@@ -1142,6 +1233,9 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 					})
 				})
 			})
+			if strategy {
+				a.strategyLive(t, k, ind)
+			}
 			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(footerH), mygostyle.NoShrink(true), mygostyle.Padding(0, 20), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
 				ui.Button(lang.T("恢复默认")).OnClick(func() {
 					fresh := indicator{ID: ind.ID, Kind: ind.Kind, Hidden: ind.Hidden, Height: ind.Height}
@@ -1187,7 +1281,7 @@ func (a *application) indicatorInputsPage(t *ui.Theme, kind *indKind, ind *indic
 			section(t, cmp.Or(g, "参数"))
 			group = g
 		}
-		a.paramRow(kind, ind, id, line)
+		a.paramRow(t, kind, ind, id, line)
 	}
 	if kind.source || kind.offset {
 		section(t, "数据")
@@ -1201,7 +1295,7 @@ func (a *application) indicatorInputsPage(t *ui.Theme, kind *indKind, ind *indic
 		row("偏移", func() {
 			offsetValue := ui.NewSignal(ind.Offset)
 			ui.NumberInput(offsetValue, -maxOffset, maxOffset, 1).OnChange(func() { ind.Offset = offsetValue.Peek(); a.cell.repaintData() }).Key("ind-offset-"+id).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.F("%s 偏移", kind.short))
-			ui.Text(lang.T("根K线")).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted))
+			ui.Text(lang.T("根 K 线")).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted))
 		})
 	}
 	if !hasParams && !kind.source && !kind.offset {
@@ -1262,12 +1356,12 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 				up, down = "零轴上方", "零轴下方"
 			}
 			styleRow(func() {
-				a.well(key+"-up", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(up))).Tooltip(lang.T(up))
-				a.well(key+"-down", func() (mygostyle.Color, hexColor) { return ind.downColor(kind, j), ind.Downs[j] }, func(h hexColor) { ind.Downs[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(down))).Tooltip(lang.T(down))
+				a.well(t, key+"-up", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(up))).Tooltip(lang.T(up))
+				a.well(t, key+"-down", func() (mygostyle.Color, hexColor) { return ind.downColor(kind, j), ind.Downs[j] }, func(h hexColor) { ind.Downs[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(down))).Tooltip(lang.T(down))
 			})
 		default:
 			styleRow(func() {
-				a.well(key+"-color", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
+				a.well(t, key+"-color", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
 				width()
 				lineStyle()
 			})
@@ -1303,7 +1397,7 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 					}).Style(mygostyle.Width(130), mygostyle.MinWidth(130)).Label(lang.F("%s位置", title))
 				}
 				ui.Box().Style(mygostyle.Grow(1))
-				a.well(key+"-color", func() (mygostyle.Color, hexColor) {
+				a.well(t, key+"-color", func() (mygostyle.Color, hexColor) {
 					var h hexColor
 					if j < len(ind.ShapeColors) {
 						h = ind.ShapeColors[j]
@@ -1359,14 +1453,14 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 						a.cell.repaintData()
 					}).Key("ind-"+id+"-obj-"+strings.ReplaceAll(itemKey, ":", "-")).Style(mygostyle.Width(260), mygostyle.NoShrink(true)).Label(lang.F("显示 %s", name))
 					ui.Box().Style(mygostyle.Grow(1))
-					a.well("ind-"+id+"-obj-"+strings.ReplaceAll(itemKey, ":", "-")+"-color", func() (mygostyle.Color, hexColor) {
+					a.well(t, "ind-"+id+"-obj-"+strings.ReplaceAll(itemKey, ":", "-")+"-color", func() (mygostyle.Color, hexColor) {
 						return a.drawObjectColor(ind, itemKey, t.TextMuted)
 					}, func(h hexColor) {
 						ind.setDrawColor(itemKey, h)
 						a.cell.repaintData()
 					}).Label(lang.F("%s颜色", name)).Tooltip(lang.T("颜色"))
 					if itemKey == "polylines" && a.scriptHasPolylineFill(ind) {
-						a.well("ind-"+id+"-obj-polylines-fill-color", func() (mygostyle.Color, hexColor) {
+						a.well(t, "ind-"+id+"-obj-polylines-fill-color", func() (mygostyle.Color, hexColor) {
 							return a.drawObjectColor(ind, "polylines-fill", t.TextMuted)
 						}, func(h hexColor) {
 							ind.setDrawColor("polylines-fill", h)
@@ -1376,6 +1470,23 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 				})
 			}
 		}
+	}
+	if sc != nil && sc.IsStrategy {
+		objects++
+		section(t, "成交标记")
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
+			on := ui.NewSignal(!ind.itemHidden(orderLabelsKey))
+			ui.Checkbox(on, lang.T("订单标签")).OnChange(func() {
+				ind.setItemHidden(orderLabelsKey, !on.Peek())
+				a.cell.repaintData()
+			}).Key("ind-" + id + "-orders").Tooltip(lang.T("在开平仓标记旁写出订单的 comment，没有就写订单 id"))
+			ui.Box().Style(mygostyle.Width(24))
+			prices := ui.NewSignal(!ind.itemHidden(fillPricesKey))
+			ui.Checkbox(prices, lang.T("成交价标记")).OnChange(func() {
+				ind.setItemHidden(fillPricesKey, !prices.Peek())
+				a.cell.repaintData()
+			}).Key("ind-" + id + "-fills").Tooltip(lang.T("在 K 线左侧标出开仓价，右侧标出平仓价"))
+		})
 	}
 	if shown+shapes+objects == 0 {
 		indicatorNote(t, "此指标没有可调样式。")
@@ -1684,11 +1795,11 @@ func paramLines(params []paramDef) [][]int {
 
 // paramRow is a line of the settings' inputs: the first one's name, then
 // the controls, each but the first after its own name.
-func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []int) {
+func (a *application) paramRow(t *ui.Theme, kind *indKind, ind *indicator, id string, line []int) {
 	first := kind.params[line[0]]
 	if len(line) == 1 && first.kind == paramBool {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
-			a.paramControl(kind, ind, id, line[0], true)
+			a.paramControl(t, kind, ind, id, line[0], true)
 			paramTip(first)
 		})
 		return
@@ -1699,7 +1810,7 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 	}
 	if len(line) == 1 {
 		row(name, func() {
-			a.paramControl(kind, ind, id, line[0], true)
+			a.paramControl(t, kind, ind, id, line[0], true)
 			paramTip(first)
 		})
 		return
@@ -1715,7 +1826,7 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 					if pd := kind.params[j]; n > 0 && pd.name != "" && pd.kind != paramBool {
 						ui.Text(lang.T(pd.name)).Style(mygostyle.FontSize(13), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 					}
-					a.paramControl(kind, ind, id, j, false)
+					a.paramControl(t, kind, ind, id, j, false)
 					paramTip(kind.params[j])
 				})
 			}
@@ -1736,7 +1847,7 @@ func paramTip(pd paramDef) {
 }
 
 // paramControl is input j's control, full width when alone on its line.
-func (a *application) paramControl(kind *indKind, ind *indicator, id string, j int, alone bool) {
+func (a *application) paramControl(t *ui.Theme, kind *indKind, ind *indicator, id string, j int, alone bool) {
 	pd := kind.params[j]
 	key := "ind-param-" + id + "-" + strconv.Itoa(j)
 	name := lang.T(pd.name)
@@ -1763,19 +1874,22 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 			ind.Params[j], _ = strconv.ParseFloat(v, 64)
 		}).Style(mygostyle.Width(narrow), mygostyle.MinWidth(narrow)).Label(label)
 	case paramColor:
-		a.well(key, func() (mygostyle.Color, hexColor) { col, _ := toColor(ind.Params[j]); return col, hexColor(col) }, func(h hexColor) {
+		a.well(t, key, func() (mygostyle.Color, hexColor) { col, _ := toColor(ind.Params[j]); return col, hexColor(col) }, func(h hexColor) {
 			ind.Params[j] = pine.Pack(h.R, h.G, h.B, h.A)
 		}).Label(label)
 	default:
+		if !alone {
+			narrow = 144 // the field's own width, and the − and + beside it
+		}
 		paramsValue := ui.NewSignal(ind.Params[j])
-		ui.NumberInput(paramsValue, pd.lo, pd.hi, pd.step).OnChange(func() { ind.Params[j] = paramsValue.Peek(); a.refreshIndicator() }).Key(key).Style(mygostyle.Width(narrow), mygostyle.NoShrink(true)).Label(label)
+		ui.NumberInput(paramsValue, pd.lo, pd.hi, pd.step, ui.NumberInputOptions{KeepPrecision: !pd.whole}).OnChange(func() { ind.Params[j] = paramsValue.Peek(); a.refreshIndicator() }).Key(key).Style(mygostyle.Width(narrow), mygostyle.NoShrink(true)).Label(label)
 	}
 }
 
 // customButtons, under the search, make a script of the user's, take one
 // from the clipboard, and open the folder they are in.
 func (a *application) customButtons(t *ui.Theme, k palette) {
-	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(2, 0, 8, 12), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(2, 0, 8, 12).Logical()), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 		ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(8), mygostyle.Align(mygostyle.Baseline)).Children(func() {
 			ui.Text(lang.T("我的脚本")).Style(mygostyle.FontSize(15), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
 			ui.Text("Pine Script").Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
@@ -1801,7 +1915,7 @@ var openPath = func(path string) { mygo.Shell.OpenPath(path) }
 
 // newScript is what a new indicator starts as, in the language shown.
 func newScript() string {
-	if lang.English() {
+	if !lang.Chinese() {
 		return newScriptEn
 	}
 	return newScriptZh
@@ -1820,6 +1934,24 @@ length = input.int(20, "周期", minval = 1)
 src = input.source(close, "源")
 plot(ta.sma(src, length), "均线", color = color.orange, linewidth = 2)
 `
+
+// alongText is dx, a move to the right, along the lines of the language shown:
+// to the left in one written right to left, whose window is mirrored.
+func alongText(dx float32) float32 {
+	if lang.RightToLeft() {
+		return -dx
+	}
+	return dx
+}
+
+// alongAngle turns an icon pointing along the line by angle, in degrees, the
+// other way round in a mirrored window.
+func alongAngle(angle float32) float32 {
+	if lang.RightToLeft() {
+		return 180 - angle
+	}
+	return angle
+}
 
 // onHandleDrag delivers distances in window coordinates so moving the handle itself does not change the delta.
 func onHandleDrag(el ui.Element, move func(dx, dy float32), end, doubleClick func()) {

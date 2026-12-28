@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -22,9 +23,15 @@ type cell struct {
 	chartEl                      ui.Element
 	hoveredBar                   *ui.Signal[int]
 	dataRevision, legendRevision *ui.Signal[uint64]
+	legendRow                    string   // the legend row under the pointer, by its key
+	legendPointer                ui.Point // where in the window it was last there
 	// The chart. gen counts the symbol and interval switches: an answer for
 	// an earlier one arrives with an older gen and is dropped.
 	symbol, interval string
+	chartType        string
+	chartTypeSet     bool
+	tpoProfileModes  map[int64]string
+	tpoProfileMerges map[int64]int64
 	bars             []market.Bar
 	feedPage         *feedPage // shared live history; replay cuts and older pages are private
 	view             view
@@ -41,6 +48,7 @@ type cell struct {
 	older            bool        // a page further back is on its way
 	atStart          bool        // the market's first bar is loaded
 	olderFailed      time.Time
+	olderFails       int // how many pages in a row did not come
 	err              string
 	stream           int
 	drag             int // dragNone, dragChart…
@@ -92,15 +100,17 @@ type cell struct {
 
 	// What waits for the bars: a range of the bottom bar's to fit, by
 	// key, and a time to go to (Unix ms, 0 for none).
-	pendingFit string
-	gotoAt     int64
-	ivFit      int     // the gen whose session 分时 fitted the view to
-	ivRef      float64 // the close 分时's prices are spread around, 0 for none
+	pendingFit          string
+	gotoAt              int64
+	pendingLookbackDays int
+	ivFit               int     // the gen whose session 分时 fitted the view to
+	ivRef               float64 // the close 分时's prices are spread around, 0 for none
 
 	// The indicators, each chart its own, and their values and panes.
 	indicators   []indicator
 	series       map[int64]*series
 	paneViews    map[int64]*paneView // the indicators' panes' prices
+	paneFocus    *paneTarget         // nil for the normal layout; temporary, never saved
 	indCollapsed bool                // the rows of those over the candles folded away
 	legendBox    ui.Rect             // the legend over the candles in the chart, as the last frame had it
 
@@ -138,6 +148,8 @@ func newCell(cs chartSettings, st style) *cell {
 	}
 	return &cell{
 		symbol: cs.Symbol, interval: cs.Interval, indicators: cs.Indicators, compares: compares,
+		chartType: cs.ChartType, chartTypeSet: cs.ChartTypeSet,
+		tpoProfileModes: maps.Clone(cs.TPOProfileModes), tpoProfileMerges: maps.Clone(cs.TPOProfileMerges),
 		indCollapsed: cs.IndCollapsed, compareAutoPct: cs.CompareAutoPct,
 		view: defaultView(), scaleMode: st.Scale, homeShown: float32(st.RightBars),
 		series: map[int64]*series{}, paneViews: map[int64]*paneView{}, textBox: map[int64]ui.Rect{},
@@ -151,13 +163,36 @@ func (c *cell) saved() chartSettings {
 		compares = append(compares, compareSpec{Symbol: cs.Symbol, Color: cs.Color, Hidden: cs.Hidden})
 	}
 	return chartSettings{Symbol: c.symbol, Interval: c.interval, Indicators: c.indicators, Compares: compares,
+		ChartType: c.chartType, ChartTypeSet: c.chartTypeSet,
+		TPOProfileModes: maps.Clone(c.tpoProfileModes), TPOProfileMerges: maps.Clone(c.tpoProfileMerges),
 		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct}
+}
+
+func (a *application) chartType() string {
+	if a.cell != nil && a.cell.chartTypeSet {
+		return a.cell.chartType
+	}
+	return a.set.Chart.Type
+}
+
+func (a *application) setChartType(typ string) {
+	typ = normalizedChartType(typ)
+	if a.cell == nil {
+		a.set.Chart.Type = typ
+		return
+	}
+	a.cell.chartType, a.cell.chartTypeSet = typ, true
+	a.cell.dispCache = displayBarCache{}
 }
 
 // on runs fn with c as the cell, as for building, drawing or handling it.
 // After it the cell is the one before, or the active one if that was: fn
-// may have made another active.
+// may have made another active. A chart of another window has that window too.
 func (a *application) on(c *cell, fn func()) {
+	if w := a.windowOf(c); w != nil && w != a.chartWindow {
+		a.in(w, func() { a.on(c, fn) })
+		return
+	}
 	was, active := a.cell, a.activeCell()
 	a.cell = c
 	defer func() {
@@ -180,8 +215,10 @@ func (a *application) setActive(i int) {
 		a.cell = a.cells[i]
 	}
 	a.active = i
-	a.syncOrderBook()
-	a.syncGEX()
+	if a.chartWindow == a.mainWindow() { // the panels beside its charts
+		a.syncOrderBook()
+		a.syncGEX()
+	}
 	a.save()
 }
 
@@ -222,9 +259,9 @@ func (a *application) postStream(sym string, owner *cell, record func()) {
 		dispatch = a.post
 	}
 	dispatch(func() {
-		record()
+		a.in(a.mainWindow(), record)
 		visible := false
-		for _, cl := range a.cells {
+		for _, cl := range a.windowCells() {
 			if (owner == cl || owner == nil && cl.symbol == sym) && cl.chartEl.Valid() {
 				cl.repaintData()
 				visible = true
@@ -282,8 +319,16 @@ func (a *application) feedKey(sym, iv string) string {
 	if market.IsUSStock(sym) && a.set.StocksETH {
 		key += " eth"
 	}
-	if market.IsEastmoney(sym) && a.set.Unadjusted {
-		key += " raw"
+	if market.IsEastmoney(sym) {
+		switch a.priceAdjustment(sym, iv) {
+		case market.AdjustmentNone:
+			key += " raw"
+		case market.AdjustmentBackward:
+			key += " hfq"
+		}
+	}
+	if market.IsAShare(sym) && a.east.AShareSource != market.AShareAuto {
+		key += " " + string(a.east.AShareSource)
 	}
 	if a.twelveServes(sym) {
 		key += " twelve"
@@ -335,7 +380,7 @@ func (a *application) joinFeed(key string) bool {
 		} else {
 			a.bars = slices.Clone(peer.live())
 		}
-		a.atStart, a.err, a.stream = peer.atStart, peer.err, peer.stream
+		a.atStart, a.err, a.stream = peer.atStart && peer.replay.ahead == nil, peer.err, peer.stream
 		a.funding, a.fundingOf = peer.funding, peer.fundingOf
 		a.loading = false
 		break

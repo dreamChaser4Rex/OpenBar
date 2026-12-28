@@ -30,11 +30,13 @@ var (
 	_ Crypto = Bitget{}
 	_ Crypto = Hyperliquid{}
 	_ Crypto = Bitstamp{}
+	_ Crypto = Gate{}
 	_ Funder = Perp{}
 	_ Funder = Bybit{}
 	_ Funder = MexcPerp{}
 	_ Funder = Bitget{}
 	_ Funder = Hyperliquid{}
+	_ Funder = Gate{}
 )
 
 // An Exchange is a crypto exchange whose spot pairs and USDT perpetuals
@@ -58,6 +60,7 @@ var Exchanges = []Exchange{
 	{bitgetPrefix, "Bitget", func(c *http.Client) Crypto { return Bitget{HTTP: c, Market: "spot"} }, func(c *http.Client) Crypto { return Bitget{HTTP: c, Market: "USDT-FUTURES"} }},
 	{hyperliquidPrefix, "Hyperliquid", nil, func(c *http.Client) Crypto { return Hyperliquid{HTTP: c} }},
 	{bitstampPrefix, "Bitstamp", func(c *http.Client) Crypto { return Bitstamp{HTTP: c} }, func(c *http.Client) Crypto { return Bitstamp{HTTP: c, Perp: true} }},
+	{gatePrefix, "Gate", func(c *http.Client) Crypto { return Gate{HTTP: c} }, func(c *http.Client) Crypto { return Gate{HTTP: c, Perp: true} }},
 }
 
 // ExchangeOf is the exchange a crypto market is on; false for a future's,
@@ -91,6 +94,8 @@ func FromTradingView(sym string) string {
 		return "US:" + code
 	case "OANDA":
 		return OandaName(code)
+	case "GATEIO", "GATE":
+		return gateTradingViewName(code)
 	default:
 		for _, ex := range Exchanges[1:] {
 			if ex.Prefix == up+":" {
@@ -165,20 +170,23 @@ func joinBar(o, b Bar) Bar {
 	return o
 }
 
-// grouper follows the newest group of g as its base bars stream in:
-// seeded with the group's bars so far, it turns each bar into the group
-// holding it.
+// grouper follows the newest group of g as its base bars stream in.
 type grouper struct {
 	g     grouping
 	parts []Bar // the newest group's, by open
 }
 
-func (gr *grouper) add(b Bar) Bar {
+// A stream may replay the last bar of an older group. We no longer
+// have the rest of that group to rebuild it.
+func (gr *grouper) add(b Bar) (Bar, bool) {
 	key := gr.g.key(b.T)
+	if len(gr.parts) > 0 && key < gr.g.key(gr.parts[0].T) {
+		return Bar{}, false
+	}
 	gr.parts = slices.DeleteFunc(gr.parts, func(p Bar) bool { return gr.g.key(p.T) != key || p.T == b.T })
 	gr.parts = append(gr.parts, b)
 	slices.SortFunc(gr.parts, func(x, y Bar) int { return cmp.Compare(x.T, y.T) })
-	return gr.g.group(gr.parts)[0]
+	return gr.g.group(gr.parts)[0], true
 }
 
 func barLengthOf(interval string) (barLength, error) {

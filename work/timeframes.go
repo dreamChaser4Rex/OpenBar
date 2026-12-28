@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 )
 
 // intervalBar is the chart's bar size on the top bar: the starred ones as
@@ -21,11 +23,11 @@ func (a *application) intervalBar(t *ui.Theme, k palette) {
 	c := ui.Current()
 	iv, _ := intervalOf(a.interval)
 	choices := modelValue(a, func() [3]string {
-		return [3]string{strings.Join(a.set.FavIntervals, "|"), strings.Join(a.set.CustomIntervals, "|"), strconv.FormatBool(a.hasSeconds(a.symbol))}
+		return [3]string{strings.Join(a.set.FavIntervals, "|"), strings.Join(a.set.CustomIntervals, "|"), fmt.Sprint(a.hasSeconds(a.symbol), market.DaysOnly(a.symbol), market.IsCryptoCap(a.symbol))}
 	})
 	row := a.bar.fold < foldStarred
 	if row {
-		ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(2), mygostyle.Padding(0, 0, 0, 8), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(2), mygostyle.Padding(mygostyle.Pad(0, 0, 0, 8).Logical()), mygostyle.Align(mygostyle.Center)).Children(func() {
 			ui.DynamicOn(choices.Get, func([3]string) {
 				for _, o := range a.chartIntervals() {
 					if o.key == a.interval || slices.Contains(a.set.FavIntervals, o.key) {
@@ -38,9 +40,9 @@ func (a *application) intervalBar(t *ui.Theme, k palette) {
 	b := ui.ButtonBase().Key("iv-menu").Style(mygostyle.Height(28), mygostyle.NoShrink(true), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).
 		Label(lang.T("切换周期")).Tooltip(lang.T("切换周期，也可以在图表上直接打数字，如 5、240、2d"))
 	if row {
-		b.Style(mygostyle.Width(22), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Margin(0, 6, 0, 2))
+		b.Style(mygostyle.Width(22), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Margin(mygostyle.Pad(0, 6, 0, 2).Logical()))
 	} else {
-		b.Style(mygostyle.Padding(0, 6, 0, 10), mygostyle.Margin(0, 6))
+		b.Style(mygostyle.Padding(mygostyle.Pad(0, 6, 0, 10).Logical()), mygostyle.Margin(0, 6))
 	}
 	open := a.popup(&a.ivMenu)
 	b.Style(popupButtonStyle(k, open.Get))
@@ -105,6 +107,84 @@ type ivNew struct {
 	err  string
 }
 
+type ivHistoryInput struct {
+	days string
+	err  string
+	open bool
+}
+
+func (a *application) historyLookbackRow(t *ui.Theme, k palette) {
+	f := &a.ivHistory
+	ui.Column().Key("iv-history").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(4), mygostyle.Gap(6)).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
+			daysValue := ui.NewSignal(f.days)
+			input := ui.TextInput(daysValue).OnChange(func() {
+				f.days, f.err = daysValue.Peek(), ""
+			}).Placeholder(lang.T("如 30"))
+			input.Key("iv-history-days").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(28), mygostyle.FontSize(13), mygostyle.FontFeatures("tnum"), mygostyle.Background(k.field)).Label(lang.T("历史回看天数"))
+			apply := func() {
+				days, err := strconv.Atoi(strings.TrimSpace(f.days))
+				if err != nil || days < 1 || days > 3650 {
+					f.err = lang.T("请输入 1 到 3650 天")
+					a.publishUI()
+					return
+				}
+				f.days, f.err = strconv.Itoa(days), ""
+				f.open = false
+				a.applyHistoryLookback(days)
+				a.setPopup(&a.ivMenu, false)
+				a.publishUI()
+			}
+			ui.Button(lang.T("应用回看")).Key("iv-history-apply").Label(lang.T("应用回看")).OnClick(apply)
+			input.OnSubmit(apply)
+		})
+		msg := modelValue(a, func() string { return f.err })
+		ui.Show(func() bool { return msg.Get() != "" }, func() {
+			ui.Text(msg).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(k.down), mygostyle.Padding(0, 2))
+		})
+	})
+}
+
+func (a *application) historyInterval(days int) string {
+	span := float64(days) * float64(dayMs)
+	if iv, ok := intervalOf(a.interval); ok && a.hasBars(a.interval) {
+		count := span / float64(iv.ms)
+		if count >= 20 && count <= 500 {
+			return iv.key
+		}
+	}
+	choices := a.chartIntervals()
+	best := ""
+	for _, iv := range choices {
+		count := span / float64(iv.ms)
+		if count <= 500 {
+			if best == "" {
+				best = iv.key
+			}
+			if count >= 20 {
+				return iv.key
+			}
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if len(choices) > 0 {
+		return choices[len(choices)-1].key
+	}
+	return a.interval
+}
+
+func (a *application) applyHistoryLookback(days int) {
+	iv := a.historyInterval(days)
+	if iv != a.interval {
+		a.openSynced(a.symbol, iv)
+	}
+	a.pendingFit = ""
+	a.pendingLookbackDays = days
+	a.seekLookback()
+}
+
 // newIntervalRow, at the menu's foot, makes a bar size of a number and a
 // unit, 2 日 or 15 日, and shows it.
 func (a *application) newIntervalRow(t *ui.Theme, k palette) {
@@ -114,7 +194,17 @@ func (a *application) newIntervalRow(t *ui.Theme, k palette) {
 		labels[i] = lang.T(u.label)
 	}
 	ui.Column().Key("iv-new").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(8), mygostyle.Gap(6), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.Text(lang.T("添加自定义周期")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 2), mygostyle.SingleLine(true))
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Text(lang.T("添加自定义周期")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 2), mygostyle.SingleLine(true), mygostyle.Grow(1))
+			ui.Button(lang.T("自定义历史回看")).Key("iv-history-toggle").OnClick(func() {
+				f := &a.ivHistory
+				f.open = !f.open
+				a.publishUI()
+			})
+		})
+		ui.Show(modelValue(a, func() bool { return a.ivHistory.open }), func() {
+			a.historyLookbackRow(t, k)
+		})
 
 		unitValue := ui.NewSignal(f.unit)
 		ui.Segmented(unitValue, labels...).OnChange(func() { f.unit = unitValue.Peek() }).Key("iv-new-unit").Style(mygostyle.Width(mygostyle.Fill)).Label(lang.T("周期单位"))
@@ -193,7 +283,7 @@ func (a *application) intervalChip(t *ui.Theme, k palette, iv interval) {
 func (a *application) intervalRow(t *ui.Theme, k palette, iv interval) {
 	chosen := iv.key == a.interval
 	starred := slices.Contains(a.set.FavIntervals, iv.key)
-	row := ui.Row().Key("iv-row-"+iv.key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(0, 4, 0, 10), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(iv.name())
+	row := ui.Row().Key("iv-row-"+iv.key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 10).Logical()), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(iv.name())
 	col := t.Text
 	switch {
 	case chosen:
@@ -258,14 +348,14 @@ func (a *application) starInterval(key string, on bool) {
 func (a *application) allIntervals() []interval { return intervalsWith(a.set.CustomIntervals) }
 
 // chartIntervals are the bar sizes the chart's market has bars of: all of
-// them, but seconds where its feed has none (hasSeconds).
+// them, but those its feed has none of (hasBarsOf).
 func (a *application) chartIntervals() []interval {
 	ivs := a.allIntervals()
 	return slices.DeleteFunc(ivs, func(iv interval) bool { return !a.hasBars(iv.key) })
 }
 
 // hasBars is whether the chart's market has bars of key.
-func (a *application) hasBars(key string) bool { return !secondsKey(key) || a.hasSeconds(a.symbol) }
+func (a *application) hasBars(key string) bool { return a.hasBarsOf(a.symbol, key) }
 
 // addInterval keeps key, a bar size typed over the chart or made at the
 // menu's foot that the menu lacks, among the user's own, and saves.
@@ -356,7 +446,13 @@ func (a *application) intervalQuick(t *ui.Theme, k palette) {
 					iv, ok := parseInterval(text)
 					switch {
 					case ok && !a.hasBars(iv.key):
-						ui.Text(lang.T("这个品种没有秒级 K 线")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
+						none := lang.T("这个品种没有秒级 K 线")
+						if market.DaysOnly(a.symbol) {
+							none = lang.T("这个品种只有日线和更长的周期")
+						} else if market.IsCryptoCap(a.symbol) {
+							none = lang.F("%s 只有 5 分钟和更长的周期", market.Code(a.symbol))
+						}
+						ui.Text(none).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
 					case ok:
 						ui.Row().Style(mygostyle.Height(24), mygostyle.Padding(0, 8, 0, 8), mygostyle.Radius(4), mygostyle.Align(mygostyle.Center), mygostyle.Background(k.chosen)).Children(func() {
 							ui.Text(iv.name()).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.TextColor(k.accent), mygostyle.SingleLine(true))

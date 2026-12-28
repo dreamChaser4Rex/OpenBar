@@ -125,7 +125,9 @@ func fibLevels(d *drawing) []fibLevel {
 
 // hasLevels reports whether a drawing of kind is drawn at levels its
 // settings list.
-func hasLevels(kind string) bool { return kind == "fib" || kind == "fib_channel" || kind == "gann_box" }
+func hasLevels(kind string) bool {
+	return kind == "fib" || kind == "fib_ext" || kind == "fib_channel" || kind == "gann_box"
+}
 
 // oneColor reports whether d's levels take its color: as set, and for a
 // retracement drawn before its levels could be set.
@@ -173,7 +175,8 @@ func labelsOn(d *drawing) bool {
 // prices unless turned off.
 func statsOn(d *drawing) bool { return d.Stats.on(d.Kind != "trend" && d.Kind != "ray") }
 
-// fibTrendOn reports whether a retracement shows the line between its points.
+// fibTrendOn reports whether a retracement or an extension shows the line
+// through its points.
 func fibTrendOn(d *drawing) bool { return d.Trend.on(true) }
 
 // textColor is the color of d's text: as set, else its line's.
@@ -217,18 +220,18 @@ func textSpan(d *drawing, text string, c mygostyle.Color) ui.Span {
 
 func hasLineStyle(kind string) bool {
 	_, arrow := arrowKind(kind)
-	return kind != "text" && kind != "range" && kind != "callout" && !arrow && !isPosition(kind)
+	return kind != "text" && !isRange(kind) && kind != "callout" && !arrow && !isPosition(kind)
 }
 func hasExtend(kind string) bool {
-	return kind == "trend" || kind == "ray" || kind == "channel" || kind == "rect" || kind == "fib" || kind == "fib_channel"
+	return kind == "trend" || kind == "ray" || kind == "channel" || kind == "rect" || kind == "fib" || kind == "fib_ext" || kind == "fib_channel"
 }
 func hasBack(kind string) bool {
-	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || kind == "range" || kind == "callout"
+	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || isRange(kind) || kind == "callout"
 }
 func hasMid(kind string) bool { return kind == "channel" || kind == "rect" }
 func hasLabels(kind string) bool {
 	return kind == "trend" || kind == "ray" || kind == "hline" || kind == "hray" || kind == "vline" || kind == "rect" || kind == "avwap" ||
-		kind == "fib_channel" || kind == "gann_box"
+		kind == "fib_ext" || kind == "fib_channel" || kind == "gann_box"
 }
 func hasText(kind string) bool {
 	_, arrow := arrowKind(kind)
@@ -245,7 +248,7 @@ func hiddenOn(d *drawing, iv string) bool { return slices.Contains(d.HideOn, iv)
 // The parts of a drawing that are its look, which a tool's default keeps.
 func styleOf(d drawing) drawing {
 	d.ID, d.Pts, d.Locked, d.Text = 0, nil, false, ""
-	d.Hidden, d.Behind = false, false
+	d.Hidden, d.Behind, d.Pane = false, false, paneRef{}
 	d.Levels = slices.Clone(d.Levels)
 	d.HideOn = slices.Clone(d.HideOn)
 	return d
@@ -285,6 +288,8 @@ func builtinDrawing(kind string) drawing {
 	switch kind {
 	case "fib", "fib_channel":
 		d.Width, d.Levels = 1, defaultFibLevels()
+	case "fib_ext": // its levels are targets, for the bars to come
+		d.Width, d.Levels, d.ExtR = 1, defaultFibLevels(), true
 	case "gann_box":
 		d.Width, d.Levels = 1, gannLevels()
 	case "avwap":
@@ -299,6 +304,25 @@ func builtinDrawing(kind string) drawing {
 	return d
 }
 
+// axisLine draws a horizontal or vertical line w DIPs wide as a filled
+// rectangle of whole device pixels, centred so that it comes out crisp and
+// the same thickness wherever it falls. On a fractional scale (Windows at
+// 125% or 150%) a 1px line otherwise rounds to one or two device pixels
+// depending on its coordinate, so alike lines came out unlike.
+func axisLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color) {
+	s := p.Scale()
+	px := 1 / s
+	dw := max(float32(math.Floor(float64(w*s))), 1) // whole device pixels
+	wd := dw * px
+	if x0 == x1 {
+		x := strokeCenter(midPixel(x0, s), wd, px)
+		p.Line(x, y0, x, y1, wd, c)
+		return
+	}
+	y := strokeCenter(midPixel(y0, s), wd, px)
+	p.Line(x0, y, x1, y, wd, c)
+}
+
 // strokeLine draws a line from x0, y0 to x1, y1, w wide, in c, in style.
 func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, style int) {
 	l := liner{p: p, w: w, c: c}
@@ -306,7 +330,7 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 	// were drawn before they had styles.
 	seg := func(ax, ay, bx, by float32) {
 		if ax == bx || ay == by {
-			p.Line(ax, ay, bx, by, w, c)
+			axisLine(p, ax, ay, bx, by, w, c)
 			return
 		}
 		l.moveTo(ax, ay)
@@ -319,7 +343,7 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 	}
 	on, off := dashOf(style, w)
 	dx, dy := x1-x0, y1-y0
-	n := float32(math.Hypot(float64(dx), float64(dy)))
+	n := math.Hypot(float64(dx), float64(dy))
 	if n == 0 {
 		return
 	}
@@ -329,10 +353,12 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 	if t1 <= t0 {
 		return
 	}
-	period := on + off
-	start := float32(math.Floor(float64(t0*n/period))) * period
-	for s := start; s < t1*n; s += period {
-		a, b := max(s, 0)/n, min(s+on, n)/n
+	// Counted in float64: a line to a time far off is so long that a float32
+	// plus a dash is the same number, and the loop would never end.
+	period := float64(on + off)
+	for i := math.Floor(float64(t0) * n / period); i*period < float64(t1)*n; i++ {
+		s := i * period
+		a, b := float32(max(s, 0)/n), float32(min(s+float64(on), n)/n)
 		if b <= a {
 			continue
 		}
@@ -356,7 +382,11 @@ func dashOf(style int, w float32) (on, off float32) {
 // clipSeg is the part of the segment from x0, y0 to x1, y1 inside the box
 // l, t, r, b, as fractions of it (Liang–Barsky); t1 <= t0 for none.
 func clipSeg(x0, y0, x1, y1, l, t, r, b float32) (float32, float32) {
-	t0, t1 := float32(0), float32(1)
+	return clipLine(x0, y0, x1, y1, l, t, r, b, 0, 1)
+}
+
+// clipLine is clipSeg for the part of the segment's line from t0 to t1.
+func clipLine(x0, y0, x1, y1, l, t, r, b, t0, t1 float32) (float32, float32) {
 	dx, dy := x1-x0, y1-y0
 	for _, e := range [][2]float32{{-dx, x0 - l}, {dx, r - x0}, {-dy, y0 - t}, {dy, b - y0}} {
 		p, q := e[0], e[1]
@@ -376,19 +406,36 @@ func clipSeg(x0, y0, x1, y1, l, t, r, b float32) (float32, float32) {
 	return t0, t1
 }
 
-// extended is the segment from x0, y0 to x1, y1 run on as d extends.
-func extended(d *drawing, x0, y0, x1, y1 float32) (float32, float32, float32, float32) {
+// runOn is the segment from x0, y0 to x1, y1 run on past its start, its end
+// or both to just outside box, and no farther: the rasterizer drops a line
+// that goes on and on. An end already past the box stays where it is.
+func runOn(box ui.Rect, x0, y0, x1, y1 float32, start, end bool) (float32, float32, float32, float32) {
+	inf := float32(math.Inf(1))
+	t0, t1 := clipLine(x0, y0, x1, y1, box.X-4, box.Y-4, box.X+box.W+4, box.Y+box.H+4, -inf, inf)
+	if x0 == x1 && y0 == y1 || t1 <= t0 {
+		return x0, y0, x1, y1
+	}
+	dx, dy := x1-x0, y1-y0
+	ax, ay, bx, by := x0, y0, x1, y1
+	if start && t0 < 0 {
+		ax, ay = x0+dx*t0, y0+dy*t0
+	}
+	if end && t1 > 1 {
+		bx, by = x0+dx*t1, y0+dy*t1
+	}
+	return ax, ay, bx, by
+}
+
+// extended is the segment from x0, y0 to x1, y1 run on through plot as d
+// extends. Lines beside it, lo to hi below, run as far as they show too.
+func extended(d *drawing, plot ui.Rect, lo, hi, x0, y0, x1, y1 float32) (float32, float32, float32, float32) {
 	l, r := extends(d)
 	if x1 < x0 { // left and right are on the screen
 		l, r = r, l
 	}
-	if r {
-		x1, y1 = far(x0, y0, x1, y1)
-	}
-	if l {
-		x0, y0 = far(x1, y1, x0, y0)
-	}
-	return x0, y0, x1, y1
+	lo, hi = min(lo, 0), max(hi, 0)
+	plot.Y, plot.H = plot.Y-hi, plot.H+hi-lo
+	return runOn(plot, x0, y0, x1, y1, l, r)
 }
 
 // strokeBox draws the edges of r in d's line.
@@ -470,7 +517,7 @@ func fibText(d *drawing, l fibLevel, pr float64, dec int) string {
 func trendStats(m mapper, p0, p1 point, dec int, angle float64) []string {
 	move, pct := p1.P-p0.P, 0.0
 	if p0.P != 0 {
-		pct = move / p0.P * 100
+		pct = move / math.Abs(p0.P) * 100
 	}
 	bars := int(math.Round(m.idx(p1.T) - m.idx(p0.T)))
 	return []string{

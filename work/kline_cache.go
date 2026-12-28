@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"candle/market"
 )
@@ -92,11 +93,26 @@ func (a *application) klineProfile(sym string) (source, kind, profile string) {
 			profile = "regular-hours"
 		} else if market.IsUSStock(sym) && a.set.StocksETH {
 			profile = "extended-hours"
+		} else if market.IsEurope(sym) { // apart from those kept with Yahoo's stray days in them
+			profile = "no-strays"
 		}
 	case market.IsEastmoney(sym):
 		source, kind, profile = "Eastmoney", strings.ToLower(strings.SplitN(sym, ":", 2)[0]), "adjusted"
-		if a.set.Unadjusted {
+		if market.IsAShare(sym) {
+			switch a.east.AShareSource {
+			case market.AShareEastmoney:
+				source = "EastmoneyDirect"
+			case market.AShareTencent:
+				source = "Tencent"
+			case market.AShareTDX:
+				source = "TDX"
+			}
+		}
+		switch a.priceAdjustment(sym, "1d") {
+		case market.AdjustmentNone:
 			profile = "unadjusted"
+		case market.AdjustmentBackward:
+			profile = "backward-adjusted"
 		}
 	case market.IsCnFuture(sym):
 		source, kind, profile = "Shinnytech", "futures", "default"
@@ -109,12 +125,18 @@ func (a *application) klineProfile(sym string) (source, kind, profile string) {
 		source, kind, profile = "Biquote", "forex", "default"
 	case market.IsExness(sym):
 		source, kind, profile = "Exness", "cfd", "default"
+	case market.IsMT5(sym):
+		source, kind, profile = "MT5", "cfd", "default"
 	case market.IsPSX(sym):
 		source, kind, profile = "PSX", "psx", "default"
 	case market.IsMOEX(sym):
 		source, kind, profile = "MOEX", "moex", "default"
 	case market.IsTadawul(sym):
 		source, kind, profile = "CNBC", "tadawul", "default"
+	case market.IsCryptoCap(sym):
+		source, kind, profile = "CoinMarketCap", "cap", "default"
+	case market.IsDSE(sym):
+		source, kind, profile = "DSEIntelligence", "dse", "default"
 	default:
 		ex, _ := market.ExchangeOf(sym)
 		source, kind, profile = ex.Name, "spot", "default"
@@ -212,7 +234,7 @@ func readKlineSnapshot(file string, key klineCacheKey) (klineSnapshot, bool) {
 		return klineSnapshot{}, false
 	}
 	var snapshot klineSnapshot
-	if json.Unmarshal(data, &snapshot) != nil || snapshot.Version != klineCacheVersion || snapshot.Key != key || !validCacheBars(snapshot.Bars) {
+	if json.Unmarshal(data, &snapshot) != nil || snapshot.Version != klineCacheVersion || snapshot.Key != key || !validCacheBars(snapshot.Bars) || repeatedKlines(key, snapshot.Bars) {
 		return klineSnapshot{}, false
 	}
 	for _, span := range snapshot.Coverage {
@@ -385,8 +407,21 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 	key.Symbol, key.Interval = symbol, interval
 	file := key.path(f.root)
 	lock := f.cache.lock(file)
-	lock.Lock()
+	if !lock.TryLock() {
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for !lock.TryLock() {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-tick.C:
+			}
+		}
+	}
 	defer lock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	snapshot, ok := f.read(key)
 	if end > 0 {
 		if ok {
@@ -396,7 +431,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 		}
 		got, err := f.Feed.Klines(ctx, symbol, interval, end, limit)
 		if err != nil {
-			return nil, err
+			return got, err
 		}
 		f.save(file, key, got, end, limit)
 		return got, nil
@@ -443,7 +478,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 	}
 	got, err := f.Feed.Klines(ctx, symbol, interval, 0, limit)
 	if err != nil {
-		return nil, err
+		return got, err
 	}
 	f.save(file, key, got, 0, limit)
 	return got, nil
@@ -493,7 +528,7 @@ func (f *cachedBarFeed) save(file string, key klineCacheKey, got []market.Bar, e
 	}
 	c.disk.Unlock()
 	snapshot, ok := c.readLocked(file, key, false)
-	if !ok || revisedKlines(snapshot.Bars, got) {
+	if !ok || revisedKlines(snapshot.Bars, got) || repeatedKlines(key, mergeKlines(snapshot.Bars, got)) {
 		snapshot = klineSnapshot{Version: klineCacheVersion, Key: key}
 	}
 	snapshot.Bars = mergeKlines(snapshot.Bars, got)
@@ -600,6 +635,13 @@ func revisedKlines(old, got []market.Bar) bool {
 		}
 	}
 	return false
+}
+
+// repeatedKlines is whether bars have a period of key's twice: Yahoo's own
+// and its backup's, which opened at other times up to v0.20.4.
+func repeatedKlines(key klineCacheKey, bars []market.Bar) bool {
+	y := market.Yahoo{RTH: key.Profile == "regular-hours", ETH: key.Profile == "extended-hours"}
+	return key.Source == "Yahoo" && y.Repeats(key.Symbol, key.Interval, bars)
 }
 
 func mergeKlines(old, got []market.Bar) []market.Bar {

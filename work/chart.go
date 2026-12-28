@@ -197,10 +197,14 @@ func (v view) index(x, w float32, n int) float32 {
 	return v.right(n) - (w-v.spacing/2-x)/v.spacing
 }
 
+// edge is the last place for a bar in sight, past the newest bar where there
+// is room to its right.
+func (v view) edge(w float32, n int) int { return int(math.Ceil(float64(v.index(w, w, n)))) }
+
 // span is the first and last bar in sight, inclusive; to < from when none is.
 func (v view) span(w float32, n int) (from, to int) {
 	from = max(int(math.Floor(float64(v.index(0, w, n)))), 0)
-	to = min(int(math.Ceil(float64(v.index(w, w, n)))), n-1)
+	to = min(v.edge(w, n), n-1)
 	return from, to
 }
 
@@ -418,7 +422,7 @@ func niceStep(span float64, n int) float64 {
 func decimals(tick float64) int {
 	for d := range 10 { // 0.25 takes two, as 0.01 does
 		v := tick * math.Pow(10, float64(d))
-		if math.Abs(v-math.Round(v)) < 1e-9*max(1, v) {
+		if rounded := math.Round(v); rounded >= 1 && math.Abs(v-rounded) < 1e-9*max(1, v) {
 			return d
 		}
 	}
@@ -436,11 +440,23 @@ func autoDecimals(p float64) int {
 
 func formatPrice(p float64, d int) string { return strconv.FormatFloat(p, 'f', d, 64) }
 
+func formatShortPrice(p float64, d int) string {
+	for _, unit := range []struct {
+		value  float64
+		suffix string
+	}{{1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "K"}} {
+		if math.Abs(p) >= unit.value {
+			return strconv.FormatFloat(p/unit.value, 'f', min(d, 2), 64) + unit.suffix
+		}
+	}
+	return formatPrice(p, d)
+}
+
 func formatSigned(v float64, d int) string {
 	if v < 0 {
-		return "-" + formatPrice(-v, d)
+		return lang.Signed("-" + formatPrice(-v, d))
 	}
-	return "+" + formatPrice(v, d)
+	return lang.Signed("+" + formatPrice(v, d))
 }
 
 // formatVolume is a volume in a few characters: 1.25M, 340. A delta's
@@ -478,7 +494,7 @@ func countdown(ms int64) string {
 
 // monthText is a month as the time axis names it: 3月, Mar.
 func monthText(m time.Month) string {
-	if lang.English() {
+	if !lang.Chinese() {
 		return m.String()[:3]
 	}
 	return fmt.Sprintf("%d月", m)
@@ -648,7 +664,7 @@ func appendDayBreaks(out []dayBreak, bars []market.Bar, from, to int, ivMs int64
 // of what TradFi perpetuals trade (market.ZhNames: 比特币, 海力士), or of the
 // US stock they follow (英伟达 NVDAUSDT.P).
 func searchAll(query string, pairs []market.Ticker, futures, stocks, found []market.Instrument, limit int) []market.Ticker {
-	norm := strings.NewReplacer("/", "", "-", "", " ", "")
+	norm := strings.NewReplacer("/", "", "-", "", " ", "", "_", "")
 	q := strings.ToUpper(norm.Replace(query))
 	if q == "" {
 		return nil
@@ -713,11 +729,11 @@ func searchAll(query string, pairs []market.Ticker, futures, stocks, found []mar
 	var hits []hit
 	usd := dollars(pairs)
 	// A pair goes by its busiest exchange's day, the exchanges' together and
-	// Binance's first.
+	// Binance's first. Gate's names carry an underscore; the pair does not.
 	busiest := map[string]float64{}
 	pairOf := func(id string) (string, int) {
 		ex, _ := market.ExchangeOf(id)
-		return strings.TrimPrefix(id, ex.Prefix), slices.IndexFunc(market.Exchanges, func(e market.Exchange) bool { return e.Prefix == ex.Prefix })
+		return strings.ReplaceAll(strings.TrimPrefix(id, ex.Prefix), "_", ""), slices.IndexFunc(market.Exchanges, func(e market.Exchange) bool { return e.Prefix == ex.Prefix })
 	}
 	for _, t := range pairs {
 		p, _ := pairOf(t.Symbol)
@@ -841,9 +857,17 @@ func searchAll(query string, pairs []market.Ticker, futures, stocks, found []mar
 		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.from, b.from), cmp.Compare(b.usd, a.usd),
 			strings.Compare(a.pair, b.pair), cmp.Compare(a.ex, b.ex), cmp.Compare(a.pop, b.pop), cmp.Compare(a.at, b.at), strings.Compare(a.t.Symbol, b.t.Symbol))
 	})
+	// One OpenBar knows that Yahoo found as well is one row, where it ranks best.
 	out := make([]market.Ticker, 0, min(len(hits), limit))
-	for _, h := range hits[:min(len(hits), limit)] {
-		out = append(out, h.t)
+	seen := make(map[string]bool, len(hits))
+	for _, h := range hits {
+		if len(out) == limit {
+			break
+		}
+		if !seen[h.t.Symbol] {
+			seen[h.t.Symbol] = true
+			out = append(out, h.t)
+		}
 	}
 	return out
 }
@@ -927,8 +951,12 @@ var popularByCode = func() map[string]struct{ Zh, Py string } {
 var quoteAssets = []string{"FDUSD", "USDT", "USDC", "TUSD", "USD1", "DAI", "BTC", "ETH", "BNB",
 	"EUR", "TRY", "BRL", "JPY", "IDR", "ARS", "MXN", "PLN", "RON", "ZAR", "UAH", "COP", "CZK"}
 
-// splitPair tells a pair's coin from its money: BTCIDR is BTC in IDR.
+// splitPair tells a pair's coin from its money: BTCIDR is BTC in IDR, and
+// Gate's BTC_USDT is BTC in USDT.
 func splitPair(code string) (base, quote string) {
+	if b, q, ok := strings.Cut(code, "_"); ok && b != "" && q != "" {
+		return b, q
+	}
 	for _, q := range quoteAssets {
 		if b, ok := strings.CutSuffix(code, q); ok && b != "" {
 			return b, q

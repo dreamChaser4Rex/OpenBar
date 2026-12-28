@@ -283,8 +283,8 @@ func TestPinTheBarToTheTopBar(t *testing.T) {
 		t.Fatal("no grip")
 	}
 	tt.RightClickAt(testPoint(center(grip)))
-	if err := tt.ChooseMenuItem("固定到顶栏"); err != nil {
-		t.Fatalf("%v; menu %v", err, tt.Menu())
+	if err := chooseContextMenuItem(tt, "固定到顶栏"); err != nil {
+		t.Fatalf("%v; menu %v", err, contextMenuLabels(tt))
 	}
 	tt.Frame()
 	tt.Frame()
@@ -307,8 +307,8 @@ func TestPinTheBarToTheTopBar(t *testing.T) {
 
 	tool, _ = tt.Find("常用 矩形")
 	tt.RightClickAt(testPoint(center(tool)))
-	if err := tt.ChooseMenuItem("改为浮在图表上"); err != nil {
-		t.Fatalf("%v; menu %v", err, tt.Menu())
+	if err := chooseContextMenuItem(tt, "改为浮在图表上"); err != nil {
+		t.Fatalf("%v; menu %v", err, contextMenuLabels(tt))
 	}
 	tt.Frame()
 	tt.Frame()

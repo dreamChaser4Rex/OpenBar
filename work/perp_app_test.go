@@ -144,7 +144,7 @@ func TestSearchGroups(t *testing.T) {
 	for _, g := range a.foundFor("btc").groups {
 		keys = append(keys, g.sec.key)
 	}
-	if !slices.Equal(keys, []string{"crypto", "perp", "us"}) {
+	if !slices.Equal(keys, []string{"crypto", "perp", "cap", "us"}) { // Bitcoin's share of the market too
 		t.Fatalf("sections %v", keys)
 	}
 	if !symbolRowShown(t, a, tt, "BTCAUSDT") || symbolRowShown(t, a, tt, "BTCFUSDT") {
@@ -182,15 +182,15 @@ func TestSearchGroups(t *testing.T) {
 // A section added since the order was kept goes after the one it follows at
 // first: the perpetuals after the coins, forex after futures, A shares after
 // US stocks, Hong Kong's, Korea's, Japan's, India's, Brazil's, the UK's,
-// Europe's, Pakistan's, Russia's and Saudi Arabia's after them.
+// Europe's, Pakistan's, Russia's, Saudi Arabia's and Bangladesh's after them.
 func TestSectionOrderTakesNewSections(t *testing.T) {
 	a := testApp()
 	for _, c := range []struct{ kept, want []string }{
-		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa"}},
-		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "crypto", "perp", "futures", "fx"}},
-		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa"}},
-		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "crypto", "futures", "fx"}},
-		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "us", "cn", "crypto"}},
+		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
+		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "perp", "futures", "fx"}},
+		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
+		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "futures", "fx"}},
+		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "us", "cn", "crypto"}},
 	} {
 		a.set.Sections = c.kept
 		var got []string
@@ -228,6 +228,35 @@ func TestSearchRanksPairsInDollars(t *testing.T) {
 	}
 	if b, q := splitPair("ETHBTC"); b != "ETH" || q != "BTC" {
 		t.Fatalf("ETHBTC is %s in %s", b, q)
+	}
+	if b, q := splitPair("BTC_USDT"); b != "BTC" || q != "USDT" {
+		t.Fatalf("BTC_USDT is %s in %s", b, q)
+	}
+}
+
+// Gate's pairs carry an underscore; the search counts and orders them as the
+// same pair as the other exchanges' (BTC_USDT with BTCUSDT), and finds them
+// by the concatenated code users type.
+func TestGatePairRanksWithOthers(t *testing.T) {
+	pairs := []market.Ticker{
+		{Symbol: "BTCUSDT", Last: 80000, QuoteVolume: 1e9},
+		{Symbol: "GATE:BTC_USDT", Last: 80000, QuoteVolume: 5e9},
+		{Symbol: "BTCUSDC", Last: 80000, QuoteVolume: 4e9},
+		{Symbol: "GATE:ETH_USDT", Last: 3000, QuoteVolume: 9e9},
+		{Symbol: "GATE:BTC_USDT.P", Last: 80000, QuoteVolume: 1e9},
+	}
+	for q, want := range map[string][]string{
+		"btc":      {"BTCUSDT", "GATE:BTC_USDT", "BTCUSDC", "GATE:BTC_USDT.P"},
+		"BTCUSDT":  {"BTCUSDT", "GATE:BTC_USDT", "GATE:BTC_USDT.P"},
+		"BTC_USDT": {"BTCUSDT", "GATE:BTC_USDT", "GATE:BTC_USDT.P"},
+	} {
+		var got []string
+		for _, h := range searchAll(q, pairs, nil, nil, nil, 10) {
+			got = append(got, h.Symbol)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", q, got, want)
+		}
 	}
 }
 

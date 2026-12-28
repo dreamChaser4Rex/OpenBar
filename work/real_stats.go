@@ -9,7 +9,9 @@ import (
 	"candle/trading"
 )
 
-// realClosedTrade is one FIFO-matched entry/exit pair from exchange order history.
+// realClosedTrade is one entry/exit pair from exchange order history, matched
+// FIFO unless the venue says what the exit made. OpenPrice and ReturnPct are 0
+// when the entry is older than the history.
 // Exchange APIs do not expose a position ticket, so a reduction is paired with
 // the oldest still-open fill on the same side (long/short, or net).
 type realClosedTrade struct {
@@ -65,7 +67,7 @@ func realFillPrice(o trading.Order) float64 {
 // history and returns the same performance fields the paper report displays.
 // balance is the account's quote-currency total; unrealized is the mark-to-
 // market PnL of the open position, if any.
-func computeRealStats(ex trading.Exchange, orders []trading.Order, balance, unrealized float64) realStats {
+func computeRealStats(cfg trading.Config, orders []trading.Order, balance, unrealized float64) realStats {
 	st := realStats{PnLByOrder: map[string]float64{}}
 	rows := append([]trading.Order(nil), orders...)
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -130,14 +132,35 @@ func computeRealStats(ex trading.Exchange, orders []trading.Order, balance, unre
 			continue
 		}
 		qty, price := realFillQty(o), realFillPrice(o)
-		// OKX reports contract counts in sz/accFillSz; convert to base coins
-		// with the same face value used when sizing live orders.
-		if ex == trading.OKX {
-			if face, ok := trading.FaceValue(o.Symbol); ok {
-				qty *= face
-			}
+		// OKX and Gate report a perpetual's fills in contracts; convert to base
+		// coins with the same face value used when sizing live orders.
+		if face, ok := trading.ContractFace(cfg.Exchange, cfg.Market, o.Symbol); ok {
+			qty *= face
 		}
 		if qty <= 0 || price <= 0 {
+			continue
+		}
+		if cfg.Exchange == trading.Exness {
+			// Its positions stand side by side and are sized in lots: only its
+			// own figure says what closing one made.
+			if o.PnL == "" {
+				continue
+			}
+			tr := realClosedTrade{
+				OrderID: o.ID, Symbol: o.Symbol, Side: "long",
+				OpenPrice: realNumber(o.EntryPrice), ClosePrice: price, Qty: qty, PnL: realNumber(o.PnL),
+				CloseTime: trading.OrderTimeValue(o.Time),
+			}
+			move := price - tr.OpenPrice
+			if o.Side == "buy" {
+				tr.Side, move = "short", -move
+			}
+			if tr.OpenPrice > 0 {
+				tr.ReturnPct = move / tr.OpenPrice * 100
+			}
+			st.PnLByOrder[o.ID] = tr.PnL
+			st.RealizedPnL += tr.PnL
+			st.Closed = append(st.Closed, tr)
 			continue
 		}
 		b := bookFor(o.Symbol)
@@ -152,9 +175,26 @@ func computeRealStats(ex trading.Exchange, orders []trading.Order, balance, unre
 			} else if ps == "short" {
 				long = false
 			}
-			if long {
+			// A one-way account has no leg: its open lots are the net ones. The
+			// order never opens the other way, so anything beyond them is ignored.
+			net := 0.0
+			if ps != "long" && ps != "short" {
+				net = math.Min(qty, math.Max(0, b.netPos))
+				if !long {
+					net = math.Min(qty, math.Max(0, -b.netPos))
+				}
+			}
+			switch {
+			case net > 0:
+				closeLots(&b.nets, o, net, price, long)
+				if long {
+					b.netPos -= net
+				} else {
+					b.netPos += net
+				}
+			case long:
 				closeLots(&b.longs, o, qty, price, true)
-			} else {
+			default:
 				closeLots(&b.shorts, o, qty, price, false)
 			}
 		case ps == "long" || ps == "short":

@@ -37,6 +37,7 @@ var (
 	_ Feed = Oanda{}
 	_ Feed = Biquote{}
 	_ Feed = Exness{}
+	_ Feed = MT5{}
 )
 
 func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
@@ -76,6 +77,9 @@ func send(c *http.Client, req *http.Request) ([]byte, error) {
 	}
 	if res.StatusCode != http.StatusOK {
 		se := &StatusError{Code: res.StatusCode, Text: fmt.Sprintf("%s: %.300s", res.Status, body), RetryAfter: retryAfter(res.Header)}
+		if se.Throttled() {
+			se.RetryAfter = se.restFor()
+		}
 		noteThrottle(c, req.URL.Host, se)
 		return nil, se
 	}

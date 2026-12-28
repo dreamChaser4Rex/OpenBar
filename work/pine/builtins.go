@@ -1,6 +1,7 @@
 package pine
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"sort"
@@ -316,11 +317,34 @@ var builtinFuncs map[string]*bfn
 
 var v4Inputs = map[string]string{"study": "indicator", "iff": "iff", "security": "request.security"}
 
+func compileStringCast(c *compiler, a []cx, x *callX) (cx, error) {
+	if !given(a[0]) {
+		return cx{}, errAt(x.t, "%s 少了参数 x", x.fn)
+	}
+	if a[0].k != kFloat && a[0].k != kStr {
+		return cx{}, errAt(a[0].tok, "%s 的参数要是文字或数值", x.fn)
+	}
+	v := a[0]
+	if v.k == kStr {
+		return v, nil
+	}
+	if e := c.enums[v.obj]; e != nil {
+		return cx{k: kStr, s: func(m *Machine) string { return e.title(v.f(m)) }}, nil
+	}
+	return cx{k: kStr, s: func(m *Machine) string { return numText(v.f(m)) }}, nil
+}
+
 func init() {
 	builtinFuncs = map[string]*bfn{
-		"na": pure([]string{"x"}, 1, func(a []cx) func(m *Machine) float64 {
-			return func(m *Machine) float64 { return boolF(math.IsNaN(a[0].f(m))) }
-		}),
+		"na": {params: []string{"x"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if a[0].k == kStr {
+				return numX(func(*Machine) float64 { return 0 }), nil
+			}
+			if err := need(x, a, []string{"x"}, "x"); err != nil {
+				return cx{}, err
+			}
+			return numX(func(m *Machine) float64 { return boolF(math.IsNaN(a[0].f(m))) }), nil
+		}},
 		"nz": pure([]string{"source", "replacement"}, 1, func(a []cx) func(m *Machine) float64 {
 			r := or(a[1], 0)
 			return func(m *Machine) float64 {
@@ -346,6 +370,7 @@ func init() {
 		"bool": pure([]string{"x"}, 1, func(a []cx) func(m *Machine) float64 {
 			return func(m *Machine) float64 { return boolF(truth(a[0].f(m))) }
 		}),
+		"string": {params: []string{"x"}, pure: true, compile: compileStringCast},
 		"fixnan": {params: []string{"source"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if err := need(x, a, []string{"source"}, "source"); err != nil {
 				return cx{}, err
@@ -388,6 +413,7 @@ func init() {
 		"math.pow": pure([]string{"base", "exponent"}, 2, func(a []cx) func(m *Machine) float64 {
 			return func(m *Machine) float64 { return math.Pow(a[0].f(m), a[1].f(m)) }
 		}),
+
 		"math.round": pure([]string{"number", "precision"}, 1, func(a []cx) func(m *Machine) float64 {
 			if !given(a[1]) {
 				return func(m *Machine) float64 { return roundHalfUp(a[0].f(m)) }
@@ -856,14 +882,55 @@ func init() {
 			}
 			return numX(func(m *Machine) float64 { return float64(len([]rune(a[0].s(m)))) }), nil
 		}},
-		"str.contains": {params: []string{"source", "str"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-			if !given(a[0]) || !given(a[1]) || a[0].k != kStr || a[1].k != kStr {
-				return cx{}, errAt(x.t, "str.contains 要两段文字")
+		"str.contains":   textPairFn(func(s, sub string) float64 { return boolF(strings.Contains(s, sub)) }),
+		"str.startswith": textPairFn(func(s, sub string) float64 { return boolF(strings.HasPrefix(s, sub)) }),
+		"str.endswith":   textPairFn(func(s, sub string) float64 { return boolF(strings.HasSuffix(s, sub)) }),
+		"str.pos":        textPairFn(textPos),
+		"str.upper":      strFn(strings.ToUpper),
+		"str.lower":      strFn(strings.ToLower),
+		"str.trim":       strFn(func(s string) string { return strings.Trim(s, " \t\n\v\f\r") }),
+		"str.tonumber": {params: []string{"string"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := needText(x, a, []string{"string"}, "string"); err != nil {
+				return cx{}, err
 			}
-			return numX(func(m *Machine) float64 { return boolF(strings.Contains(a[0].s(m), a[1].s(m))) }), nil
+			return numX(func(m *Machine) float64 { return textNumber(a[0].s(m)) }), nil
 		}},
-		"str.upper": strFn(strings.ToUpper),
-		"str.lower": strFn(strings.ToLower),
+		"str.substring": {params: []string{"source", "begin_pos", "end_pos"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			params := []string{"source", "begin_pos", "end_pos"}
+			a[2] = or(a[2], nan)
+			if err := cmp.Or(needText(x, a, params, "source"), need(x, a, params, "begin_pos", "end_pos")); err != nil {
+				return cx{}, err
+			}
+			return cx{k: kStr, s: func(m *Machine) string { return m.substring(a[0].s(m), a[1].f(m), a[2].f(m)) }}, nil
+		}},
+		"str.replace": {params: []string{"source", "target", "replacement", "occurrence"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			params := []string{"source", "target", "replacement", "occurrence"}
+			a[3] = or(a[3], 0)
+			if err := cmp.Or(needText(x, a, params, params[:3]...), need(x, a, params, "occurrence")); err != nil {
+				return cx{}, err
+			}
+			return cx{k: kStr, s: func(m *Machine) string {
+				return replaceNth(a[0].s(m), a[1].s(m), a[2].s(m), length(a[3].f(m)))
+			}}, nil
+		}},
+		"str.replace_all": {params: []string{"source", "target", "replacement"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			params := []string{"source", "target", "replacement"}
+			if err := needText(x, a, params, params...); err != nil {
+				return cx{}, err
+			}
+			return cx{k: kStr, s: func(m *Machine) string { return strings.ReplaceAll(a[0].s(m), a[1].s(m), a[2].s(m)) }}, nil
+		}},
+		"str.repeat": {params: []string{"source", "repeat", "separator"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if !given(a[2]) {
+				a[2] = strX("")
+			}
+			params := []string{"source", "repeat", "separator"}
+			if err := cmp.Or(needText(x, a, params, "source", "separator"), need(x, a, params, "repeat")); err != nil {
+				return cx{}, err
+			}
+			return cx{k: kStr, s: func(m *Machine) string { return m.repeatText(a[0].s(m), length(a[1].f(m)), a[2].s(m)) }}, nil
+		}},
+		"str.match": {params: []string{"source", "regex"}, pure: true, compile: compileMatch},
 
 		"color.new": colorFn([]string{"color", "transp"}, 1, func(a []cx) func(m *Machine) float64 {
 			tr := or(a[1], 0)
@@ -904,7 +971,7 @@ func init() {
 			}
 		}),
 
-		"timestamp": {params: []string{"year", "month", "day", "hour", "minute", "second"}, compile: compileTimestamp},
+		"timestamp": {params: []string{"year", "month", "day", "hour", "minute", "second", "timezone"}, compile: compileTimestamp},
 		"timeframe.change": {params: []string{"timeframe"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if !given(a[0]) || a[0].k != kStr {
 				return cx{}, errAt(x.t, "timeframe.change 的周期要是文字，如 \"D\"")
@@ -985,13 +1052,13 @@ func init() {
 			if err := need(x, a, []string{"time"}, "time"); err != nil {
 				return cx{}, err
 			}
-			part := f
+			part, zone := f, zoneArg(a[1])
 			return numX(func(m *Machine) float64 {
 				t := a[0].f(m)
 				if math.IsNaN(t) {
 					return nan
 				}
-				return timePart(time.UnixMilli(int64(t)).In(m.env.Loc), part)
+				return timePart(time.UnixMilli(int64(t)).In(zone(m)), part)
 			}), nil
 		}}
 	}
@@ -1001,7 +1068,7 @@ func init() {
 		builtinFuncs[name] = inputFn(kind)
 	}
 	builtinFuncs["indicator"] = &bfn{params: []string{"title", "shorttitle", "overlay", "format", "precision", "max_labels_count", "max_lines_count", "max_boxes_count", "max_polylines_count"}, global: true, compile: compileIndicator}
-	builtinFuncs["plot"] = &bfn{params: []string{"series", "title", "color", "linewidth", "style", "trackprice", "histbase", "offset", "join", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compilePlot}
+	builtinFuncs["plot"] = &bfn{params: []string{"series", "title", "color", "linewidth", "style", "trackprice", "histbase", "offset", "join", "editable", "show_last", "display", "format", "precision", "force_overlay", "linestyle"}, global: true, compile: compilePlot}
 	builtinFuncs["plotcandle"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "wickcolor", "editable", "show_last", "bordercolor", "display", "format", "precision", "force_overlay"}, global: true, compile: compileCandle}
 	builtinFuncs["plotbar"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compileBar}
 	builtinFuncs["hline"] = &bfn{params: []string{"price", "title", "color", "linestyle", "linewidth", "editable", "display"}, global: true, compile: compileHline}
@@ -1272,6 +1339,30 @@ func (m *Machine) dayOf(t int64) int64 {
 	return time.UnixMilli(t).In(m.env.Loc).Truncate(24 * time.Hour).UnixMilli()
 }
 
+func timeTradingDayFor(env Env, t int64) int64 {
+	if env.TradingDay != nil {
+		return env.TradingDay(t)
+	}
+	loc := env.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	at := time.UnixMilli(t).In(loc)
+	return time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
+}
+
+func (m *Machine) timeTradingDay(t int64) int64 {
+	day := timeTradingDayFor(m.env, t)
+	if m.parent == nil {
+		m.usedTradingDay = true
+		if m.tradingDayTimes == nil {
+			m.tradingDayTimes = map[int64]int64{}
+		}
+		m.tradingDayTimes[t] = day
+	}
+	return day
+}
+
 // periodOf is when the period tf ("D", "W", "M", or minutes) the bar
 // opening at t is in starts.
 func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, error) {
@@ -1287,23 +1378,12 @@ func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, erro
 		if given(a[1]) && a[1].k == kStr {
 			sessFn = a[1].s
 		}
-		var tzFn func(*Machine) string
-		if given(a[2]) && a[2].k == kStr {
-			tzFn = a[2].s
-		}
+		zone := zoneArg(a[2])
 		return numX(func(m *Machine) float64 {
 			bt := m.bars[m.i].T
 			if sessFn != nil {
-				if sess := strings.TrimSpace(sessFn(m)); sess != "" {
-					loc := m.env.Loc
-					if tzFn != nil {
-						if tz, err := time.LoadLocation(tzFn(m)); err == nil {
-							loc = tz
-						}
-					}
-					if !inSession(time.UnixMilli(bt).In(loc), sess) {
-						return nan
-					}
+				if sess := strings.TrimSpace(sessFn(m)); sess != "" && !inSession(time.UnixMilli(bt).In(zone(m)), sess) {
+					return nan
 				}
 			}
 			tf := ""
@@ -1322,6 +1402,21 @@ func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, erro
 	}
 }
 
+// zoneArg is the zone a function's timezone argument names, the exchange's
+// where there is none or its name is not a zone's.
+func zoneArg(a cx) func(*Machine) *time.Location {
+	return func(m *Machine) *time.Location {
+		if given(a) && a.k == kStr {
+			if loc, ok := formatTimeLocation(strings.TrimSpace(a.s(m))); ok {
+				return loc
+			}
+		}
+		return m.env.Loc
+	}
+}
+
+// inSession is whether at is in the session spec, as "0930-1600:23456". One
+// that ends when it starts, as "0000-0000", goes round the clock.
 func inSession(at time.Time, spec string) bool {
 	hours, days, hasDays := strings.Cut(spec, ":")
 	if hasDays && days != "" && !strings.ContainsRune(days, rune('0'+int(at.Weekday())+1)) {
@@ -1338,7 +1433,7 @@ func inSession(at time.Time, spec string) bool {
 		if err1 != nil || err2 != nil {
 			return true
 		}
-		if s <= e && cur >= s && cur < e || s > e && (cur >= s || cur < e) {
+		if s == e || s < e && cur >= s && cur < e || s > e && (cur >= s || cur < e) {
 			return true
 		}
 	}
@@ -1464,9 +1559,22 @@ func compileTimestamp(c *compiler, a []cx, x *callX) (cx, error) {
 	if err := need(x, a, []string{"year", "month", "day"}, "year", "month", "day"); err != nil {
 		return cx{}, err
 	}
+	if given(a[6]) && a[6].k != kStr {
+		return cx{}, errAt(a[6].tok, "timestamp 的 timezone 要是文字")
+	}
 	h, mi, s := or(a[3], 0), or(a[4], 0), or(a[5], 0)
 	return numX(func(m *Machine) float64 {
-		t := time.Date(int(a[0].f(m)), time.Month(int(a[1].f(m))), int(a[2].f(m)), int(h.f(m)), int(mi.f(m)), int(s.f(m)), 0, m.env.Loc)
+		loc := m.env.Loc
+		if loc == nil {
+			loc = time.UTC
+		}
+		if given(a[6]) {
+			var ok bool
+			if loc, ok = formatTimeLocation(a[6].s(m)); !ok {
+				m.runErr("timestamp 认不出时区 %q", a[6].s(m))
+			}
+		}
+		t := time.Date(int(a[0].f(m)), time.Month(int(a[1].f(m))), int(a[2].f(m)), int(h.f(m)), int(mi.f(m)), int(s.f(m)), 0, loc)
 		return float64(t.UnixMilli())
 	}), nil
 }

@@ -82,28 +82,46 @@ func fixTabs(s *settings) {
 	}
 	s.Tab = min(max(s.Tab, 0), len(s.Tabs)-1)
 	for i := range s.Tabs {
-		t := &s.Tabs[i]
-		t.Charts = t.Charts[:min(len(t.Charts), maxCells)]
-		if len(t.Charts) == 0 {
-			t.Charts = []chartSettings{{Symbol: "BTCUSDT", Interval: "1h"}}
-		}
-		for j := range t.Charts {
-			t.Charts[j].fix()
-		}
-		n := layoutCells(t.Layout)
-		if n == 1 {
-			t.Layout = "" // one chart, or a name this version does not know
-		}
-		for len(t.Charts) < n {
-			t.Charts = append(t.Charts, cloneChart(t.Charts[0]))
-		}
-		t.Active = min(max(t.Active, 0), n-1)
+		s.Tabs[i].fix()
 	}
 	// The fields above are the tab shown's: a file torn between the two
 	// keeps the charts it has.
 	s.Tabs[s.Tab].Layout, s.Tabs[s.Tab].Charts = s.Layout, s.Charts
 	s.Tabs[s.Tab].Active, s.Tabs[s.Tab].Sync = s.Active, s.Sync
 	s.Tabs[s.Tab].Splits = s.Splits[layoutIDOf(s.Layout)]
+}
+
+// fix fits t's charts to its layout, as fixTabs says.
+func (t *tabSettings) fix() {
+	t.Charts = t.Charts[:min(len(t.Charts), maxCells)]
+	if len(t.Charts) == 0 {
+		t.Charts = []chartSettings{{Symbol: "BTCUSDT", Interval: "1h"}}
+	}
+	for j := range t.Charts {
+		t.Charts[j].fix()
+	}
+	n := layoutCells(t.Layout)
+	if n == 1 {
+		t.Layout = "" // one chart, or a name this version does not know
+	}
+	for len(t.Charts) < n {
+		t.Charts = append(t.Charts, cloneChart(t.Charts[0]))
+	}
+	t.Active = min(max(t.Active, 0), n-1)
+}
+
+// fixWindows fits what a damaged file holds of the other windows: a key
+// missing or kept twice drops one, as their places on the screen go by it.
+func fixWindows(s *settings) {
+	seen := map[string]bool{"": true}
+	s.Windows = slices.DeleteFunc(s.Windows, func(w windowSettings) bool {
+		again := seen[w.Key]
+		seen[w.Key] = true
+		return again
+	})
+	for i := range s.Windows {
+		s.Windows[i].fix()
+	}
 }
 
 // tabsOf is set's tabs, the one chart area for settings from before them.
@@ -118,6 +136,10 @@ func tabsOf(set settings) []tabSettings {
 // captureTab keeps the chart area as the tab shown has it, for the file and
 // for coming back to it.
 func (a *application) captureTab() {
+	if a.chartWindow != a.mainWindow() {
+		a.in(a.mainWindow(), a.captureTab)
+		return
+	}
 	i := a.set.Tab
 	if i < 0 || i >= len(a.tabs) {
 		return
@@ -187,11 +209,11 @@ func (a *application) keepTabFed(t *tab) {
 	}
 }
 
-// allCells are the charts of every tab, the tab shown's as a.cells has them:
-// what stops, reloads or drops something on every chart reaches the tabs
+// allCells are the charts of every window and every tab, the tab shown's as
+// a.cells has them: what stops, reloads or drops something on every chart reaches the tabs
 // not shown too.
 func (a *application) allCells() []*cell {
-	all := slices.Clone(a.cells)
+	all := slices.Clone(a.windowCells())
 	for i, t := range a.tabs {
 		if i != a.set.Tab {
 			all = append(all, t.cells...)
@@ -252,6 +274,12 @@ func (a *application) closeTab(i int) {
 	for _, c := range a.tabs[i].cells {
 		a.on(c, a.park)
 	}
+	a.dropTab(i)
+	a.watchQuotes() // the closed tab's market, no longer followed
+}
+
+// dropTab takes tab i, one of several, off the strip, its charts as they are.
+func (a *application) dropTab(i int) {
 	a.tabs = slices.Delete(a.tabs, i, i+1)
 	a.set.Tabs = slices.Delete(slices.Clone(a.set.Tabs), i, i+1)
 	switch {
@@ -260,11 +288,9 @@ func (a *application) closeTab(i int) {
 	case i == a.set.Tab: // the next shows, or the one before the last
 		a.set.Tab = -1
 		a.showCaptured(min(i, len(a.tabs)-1))
-		a.watchQuotes() // the closed tab's market, no longer followed
 		return
 	}
 	a.save()
-	a.watchQuotes()
 }
 
 // moveTab puts tab from where tab to is, as a tab dragged onto another
@@ -334,7 +360,8 @@ func (a *application) tabBar(t *ui.Theme, k palette, bar ui.TitleBar) {
 	if bar.Left > 0 {             // past the traffic lights by the room between two of them
 		left = bar.Left + 10
 	}
-	ui.Row().Key("tab-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(max(bar.Height, tabBarHeight)), mygostyle.NoShrink(true), mygostyle.Padding(0, bar.Right, 0, left), mygostyle.Align(mygostyle.End), mygostyle.Background(k.strip)).Children(func() {
+	// Left to right in every language, as the window's own buttons.
+	ui.Row().Key("tab-bar").Direction(ui.LeftToRight).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(max(bar.Height, tabBarHeight)), mygostyle.NoShrink(true), mygostyle.Padding(0, bar.Right, 0, left), mygostyle.Align(mygostyle.End), mygostyle.Background(k.strip)).Children(func() {
 		lit := ui.NewSignal(false) // the tab before is shown or hovered: no line between
 		for i := range a.tabs {
 			lit = a.tabButton(t, k, i, lit)
@@ -360,11 +387,17 @@ func (a *application) tabSymbol(i int) string {
 	return cs[min(max(a.tabs[i].Active, 0), len(cs)-1)].Symbol
 }
 
-// tabSymbols are the markets the tabs show, the ones hidden too: their
+// tabSymbols are the markets the tabs show, the ones hidden and the other
+// windows' too: their
 // quotes and day's opens are followed, so a tab coming up has its price and
 // move at once.
 func (a *application) tabSymbols() []string {
-	syms := make([]string, 0, len(a.tabs))
+	syms := make([]string, 0, len(a.tabs)+len(a.windows)-1)
+	for _, w := range a.windows[1:] {
+		if sym := w.cells[w.active].symbol; sym != "" {
+			syms = append(syms, sym)
+		}
+	}
 	for i := range a.tabs {
 		if sym := a.tabSymbol(i); sym != "" {
 			syms = append(syms, sym)
@@ -412,6 +445,10 @@ func (a *application) tabButton(t *ui.Theme, k palette, i int, afterLit *ui.Sign
 	slot := ui.Box().Key(fmt.Sprintf("tab-%d", i)).Style(mygostyle.Width(width.Get), mygostyle.MinWidth(tabMinWidth), mygostyle.Shrink(1), mygostyle.Height(tabHeight), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("显示标签 %s", label)).
 		Tooltip(lang.T("点击换品种，拖动调整顺序，中键关闭")).Drag(tabDrag{i})
 	slot.OnDrop(func(got tabDrag, _ ui.Point) { a.moveTab(got.i, i) })
+	slot.ContextMenu(func(m *ui.Menu) {
+		m.Item(lang.T("移到新窗口")).ID("tab-window").OnClick(func() { a.post(func() { a.openTabInWindow(i) }) })
+		m.Item(lang.T("关闭标签")).ID("tab-close").Disabled(len(a.tabs) < 2).OnClick(func() { a.closeTab(i) })
+	})
 	lit := ui.NewSignal(shown)
 	slot.Group().OnHover(func(over bool) { lit.Set(shown || over) })
 	if shown {
@@ -440,7 +477,7 @@ func (a *application) tabButton(t *ui.Theme, k palette, i int, afterLit *ui.Sign
 		}
 		// The tab's room above the foot the tab shown gives the toolbar: the
 		// same for every tab, so the text does not move as it is shown.
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(tabHeight-4), mygostyle.Padding(0, 4, 0, 12), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(tabHeight-4), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 12).Logical()), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 			if sym == "" {
 				layoutIcon(root, t.TextMuted)
 			} else {
@@ -535,7 +572,7 @@ func (a *application) tabText(t *ui.Theme, k palette, i int, sym string) {
 // after that answer.
 func (a *application) tabAddButton(t *ui.Theme, k palette) {
 	// Level with the tabs' text, on the room above the tab shown's foot.
-	b := ui.ButtonBase().Key("tab-add").Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Margin(0, 0, 4+(tabHeight-4-28)/2, 6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("新建标签")).Tooltip(a.tip(lang.T("新建标签"), cmdNewTab))
+	b := ui.ButtonBase().Key("tab-add").Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Margin(mygostyle.Pad(0, 0, 4+(tabHeight-4-28)/2, 6).Logical()), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("新建标签")).Tooltip(a.tip(lang.T("新建标签"), cmdNewTab))
 	open := a.popup(&a.tabMenu)
 	b.Style(popupButtonStyle(k, open.Get))
 	b.Children(func() {

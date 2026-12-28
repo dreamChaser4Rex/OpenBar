@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -60,6 +61,16 @@ func TestLoadSettingsKeepsNewDefaults(t *testing.T) {
 	}
 }
 
+func TestLegacyChartTypeMigratesToEachChart(t *testing.T) {
+	s := parseSettings([]byte(`{"Chart":{"Type":"line"},"Charts":[{"Symbol":"BTCUSDT","Interval":"1h"},{"Symbol":"ETHUSDT","Interval":"4h","ChartTypeSet":true}]}`))
+	if first := s.Tabs[0].Charts[0]; !first.ChartTypeSet || first.ChartType != "line" {
+		t.Fatalf("legacy chart type: %+v", first)
+	}
+	if second := s.Tabs[0].Charts[1]; !second.ChartTypeSet || second.ChartType != "" {
+		t.Fatalf("explicit candles type was lost: %+v", second)
+	}
+}
+
 func openSettings(t *testing.T, tt *ui.Tester, page string) {
 	t.Helper()
 	click(t, tt, "图表设置")
@@ -104,6 +115,72 @@ func TestSettingsCancelAndConfirm(t *testing.T) {
 	click(t, tt, "确认")
 	if a.set.Chart.Scale != "log" || a.scale.manual || a.dialog {
 		t.Fatalf("after 确认: scale %q, prices by hand %v, open %v", a.set.Chart.Scale, a.scale.manual, a.dialog)
+	}
+}
+
+func TestSettingsCancelRestoresActiveChartType(t *testing.T) {
+	a := testApp()
+	newTester(a, false)
+	a.setChartType("heikin")
+
+	a.openSettings()
+	a.setChartType("renko")
+	savedDuringEdit := a.current()
+	tab := savedDuringEdit.Tabs[savedDuringEdit.Tab]
+	if got := tab.Charts[tab.Active].ChartType; got != "heikin" {
+		t.Fatalf("settings snapshot included unconfirmed type %q", got)
+	}
+	a.closeSettings(false)
+	if a.chartType() != "heikin" {
+		t.Fatalf("cancel restored type %q, want heikin", a.chartType())
+	}
+
+	a.openSettings()
+	a.setChartType("tpo")
+	a.closeSettings(true)
+	if a.chartType() != "tpo" {
+		t.Fatalf("confirm kept type %q, want tpo", a.chartType())
+	}
+}
+
+// 纯黑 (#208) is the dark theme with the chart and the window on black, its
+// text and lines still to be seen there; a background of the user's own
+// stays.
+func TestBlackTheme(t *testing.T) {
+	var themes []string
+	applyTheme = func(key string) { themes = append(themes, key) }
+	t.Cleanup(func() { applyTheme = func(string) {} })
+	a := savedApp(t)
+	tt := newTester(a, true)
+	openSettings(t, tt, "外观")
+	click(t, tt, "跟随系统")
+	click(t, tt, "纯黑")
+	click(t, tt, "确认")
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	if !slices.Equal(themes, []string{"black"}) || loadSettings(a.file).Chart.Theme != "black" {
+		t.Fatalf("applied %v, kept %q", themes, loadSettings(a.file).Chart.Theme)
+	}
+	of := func(c mygostyle.Color) int { // exactly: the dark theme's background is near black too
+		return countPixels(tt.Image(), ui.Rect{X: chartLeft(a), Y: chartTop(a), W: a.plotW, H: a.plotH}, func(p color.RGBA) bool { return near8(p, c, 1) })
+	}
+	all := int(a.plotW * a.plotH)
+	if n := of(mygostyle.Hex("#000000")); n < all/2 {
+		t.Errorf("%d of the chart's %d pixels are black", n, all)
+	}
+	k := chartPalette(true, &a.set.Chart)
+	for name, c := range map[string]mygostyle.Color{"text": k.text, "muted": k.muted, "line": k.line} {
+		if want := map[string]float64{"text": 0.7, "muted": 0.4, "line": 0.15}[name]; luma(c) < want {
+			t.Errorf("%s is %v bright on black, want %v", name, luma(c), want)
+		}
+	}
+	a.set.Chart.Background = hx("#102030")
+	a.publishUI()
+	a.cell.repaintData()
+	tt.Frame()
+	tt.Frame()
+	if n := of(mygostyle.Hex("#102030")); n < all/2 {
+		t.Errorf("%d of the chart's %d pixels are the user's background", n, all)
 	}
 }
 
@@ -182,7 +259,7 @@ func TestChartMenu(t *testing.T) {
 		t.Helper()
 		tt.RightClickAt(testPoint(400, 300))
 		tt.Frame()
-		if err := tt.ChooseMenuItem(item); err != nil {
+		if err := chooseContextMenuItem(tt, item); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -204,7 +281,7 @@ func TestChartMenu(t *testing.T) {
 		tt.Frame()
 		tt.MoveTo(testPoint(50, 50))
 		tt.Frame()
-		if err := tt.ChooseMenuItem(item); err != nil {
+		if err := chooseContextMenuItem(tt, item); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
@@ -221,7 +298,10 @@ func TestChartMenu(t *testing.T) {
 	a.copyText = func(s string) { copied = s }
 	tt.RightClickAt(testPoint(400, 300))
 	tt.Frame()
-	first := tt.Menu()[0]
+	first, ok := contextMenuItemWithPrefix(tt, "复制价格 ")
+	if !ok {
+		t.Fatal("chart menu has no copied-price item")
+	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	chooseAway(first)
@@ -231,7 +311,7 @@ func TestChartMenu(t *testing.T) {
 	var alert string
 	tt.RightClickAt(testPoint(400, 300))
 	tt.Frame()
-	for _, s := range tt.Menu() {
+	for _, s := range contextMenuLabels(tt) {
 		if strings.HasSuffix(s, "添加警报…") {
 			alert = s
 		}
@@ -245,8 +325,10 @@ func TestChartMenu(t *testing.T) {
 	// Off the candles, on the price axis, there is no price to alert at.
 	tt.RightClickAt(testPoint(900, 300))
 	tt.Frame()
-	if m := tt.Menu(); len(m) > 1 && strings.HasSuffix(m[1], "添加警报…") {
-		t.Fatalf("price axis menu %v", m)
+	for _, item := range contextMenuLabels(tt) {
+		if strings.HasSuffix(item, "添加警报…") {
+			t.Fatalf("price axis menu contains alert item %q", item)
+		}
 	}
 }
 
@@ -540,9 +622,11 @@ func TestConfigBundleExportImport(t *testing.T) {
 	if b.dialog {
 		t.Fatal("the settings dialog stayed open over the setup it no longer shows")
 	}
+	alert := a.set.Alerts[0] // its webhook stays behind, a toast in its place
+	alert.Webhook, alert.WebhookErr, alert.NoToast = "", "", false
 	if !slices.Equal(b.set.Watch, a.set.Watch) || len(b.set.WatchDecks) != 1 || b.set.WatchDecks[0].Groups[0].Symbols[0] != "ETHUSDT" ||
 		len(b.set.Workspaces) != 1 || len(b.set.Templates) != 1 || len(b.set.Drawings["BTCUSDT"]) != 1 ||
-		len(b.set.Alerts) != 1 || b.set.Alerts[0] != a.set.Alerts[0] || b.set.Notes["BTCUSDT"][0].Text != "等回踩" {
+		len(b.set.Alerts) != 1 || b.set.Alerts[0] != alert || b.set.Notes["BTCUSDT"][0].Text != "等回踩" {
 		t.Fatalf("imported %+v", b.set)
 	}
 	if b.set.TqUser != "b-user" || b.set.TqPass != "b-secret" || b.set.LocalAPI {
@@ -737,7 +821,7 @@ func TestSettingsPagesGroupTheirSettings(t *testing.T) {
 	for page, want := range map[string][]string{
 		"外观": {"主题", "语言", "界面缩放", "自选列表"},
 		"坐标": {"时区", "一天的起点", "日期格式", "时间格式", "坐标文字"},
-		"图表": {"背景", "十字光标", "商品名称和周期", "开高低收"},
+		"图表": {"背景", "十字光标", "品种名称和周期", "开高低收"},
 	} {
 		openSettings(t, tt, page)
 		for _, label := range want {
@@ -843,5 +927,41 @@ func TestNewChartsHoldTheirScale(t *testing.T) {
 	before, after := openAndPan()
 	if !a.scale.manual || before.hi <= before.lo || before != after {
 		t.Fatalf("held: manual %v, shown %v then %v after panning; want the first range kept", a.scale.manual, before, after)
+	}
+}
+
+// Every control of the settings stays inside the dialog in every language, a
+// row too long for it wrapping (issue 238).
+func TestSettingsRowsFit(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	for _, tag := range []string{"zh-Hans", "en", "es"} {
+		lang.Set(tag)
+		a := testApp()
+		tt := newTester(a, true)
+		for _, pg := range settingsPages {
+			a.openSettingsPage(pg.label)
+			tt.Frame()
+			tt.Frame()
+			dialog, ok := tt.AccessNamed(lang.T("图表设置"))
+			if !ok {
+				t.Fatalf("%s %s: no dialog", tag, pg.label)
+			}
+			left, right := dialog.Bounds.X, dialog.Bounds.X+dialog.Bounds.W
+			controls := 0
+			for _, e := range tt.AccessAll() {
+				if b := e.UnclippedBounds; e.Focusable && b.X > left && b.X < right {
+					controls++
+					if b.X+b.W > right-10 {
+						t.Errorf("%s %s: %q ends at %.0f, past %.0f", tag, pg.label, e.Name, b.X+b.W, right-10)
+					}
+				}
+			}
+			if controls == 0 {
+				t.Fatalf("%s %s: no controls seen", tag, pg.label)
+			}
+			shot(t, tt, "settings-fit-"+tag+"-"+pg.label)
+			a.closeSettings(false)
+			tt.Frame()
+		}
 	}
 }

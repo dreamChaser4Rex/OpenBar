@@ -397,6 +397,16 @@ func (m *Machine) sweep() {
 	for _, s := range m.s.arrSlots {
 		r.arr(m.regs[s])
 	}
+	for _, s := range m.s.arrHistSlots {
+		r.arr(m.regs[s])
+		back := m.s.slots[s].lookback
+		if back < 0 {
+			back = m.i
+		}
+		for k := 1; k <= min(back, m.i); k++ {
+			r.arr(m.history(s, k))
+		}
+	}
 	for _, s := range m.s.objSlots {
 		r.obj(m.regs[s])
 	}
@@ -1321,7 +1331,8 @@ var enums = map[string]enum{
 	"line.style_solid": {"solid", LineSolid}, "line.style_dashed": {"dashed", LineDashed}, "line.style_dotted": {"dotted", LineDotted},
 	"line.style_arrow_left": {"arrow_left", LineArrowLeft}, "line.style_arrow_right": {"arrow_right", LineArrowRight},
 	"line.style_arrow_both": {"arrow_both", LineArrowBoth},
-	"extend.none":           {"n", ExtendNone}, "extend.left": {"l", ExtendLeft}, "extend.right": {"r", ExtendRight}, "extend.both": {"b", ExtendBoth},
+	"plot.linestyle_solid":  {"solid", LineSolid}, "plot.linestyle_dashed": {"dashed", LineDashed}, "plot.linestyle_dotted": {"dotted", LineDotted},
+	"extend.none": {"n", ExtendNone}, "extend.left": {"l", ExtendLeft}, "extend.right": {"r", ExtendRight}, "extend.both": {"b", ExtendBoth},
 	"text.align_left": {"left", AlignLeft}, "text.align_center": {"center", AlignCenter}, "text.align_right": {"right", AlignRight},
 	"text.align_top": {"top", AlignTop}, "text.align_bottom": {"bottom", AlignBottom},
 	"yloc.price": {"pr", LocAbsolute}, "yloc.abovebar": {"ab", LocAboveBar}, "yloc.belowbar": {"bl", LocBelowBar},
@@ -1348,7 +1359,7 @@ var enumCodes = func() map[string]float64 {
 }()
 
 // enumParams are the parameters that take one of enumCodes.
-var enumParams = map[string]bool{"style": true, "size": true, "shape": true, "location": true, "extend": true,
+var enumParams = map[string]bool{"style": true, "linestyle": true, "size": true, "shape": true, "location": true, "extend": true,
 	"xloc": true, "yloc": true, "textalign": true, "text_size": true, "text_halign": true, "text_valign": true,
 	"border_style": true, "line_style": true, "position": true}
 

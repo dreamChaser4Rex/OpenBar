@@ -244,7 +244,7 @@ func (a *application) orderBookPanel(t *ui.Theme, k palette) {
 			if !market.SupportsDepth(a.symbol) {
 				ui.Column().Key("ob-unsupported").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(24, 18), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
 					ui.Icon(orderBookIcon).Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.TextColor(t.TextMuted.Alpha(0.55)))
-					ui.Text(lang.T("当前品种不支持实时 L2 盘口（支持 Binance、Bybit 加密货币与永续合约）")).
+					ui.Text(lang.T("当前品种不支持实时 L2 盘口（支持 Binance、Bybit、Gate 现货与永续合约）")).
 						Style(mygostyle.FontSize(12.5), mygostyle.TextColor(t.TextMuted), mygostyle.TextAlign(mygostyle.Center))
 				})
 				return
@@ -353,7 +353,7 @@ func (a *application) orderBookPanel(t *ui.Theme, k palette) {
 }
 
 func (a *application) orderBookHeader(t *ui.Theme, k palette) {
-	ui.Row().Key("ob-header").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(36), mygostyle.NoShrink(true), mygostyle.Padding(0, 8, 0, 12), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
+	ui.Row().Key("ob-header").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(36), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 8, 0, 12).Logical()), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Text(lang.T("盘口深度")).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.TextColor(t.Text), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 		ui.Text(a.orderBookSymbolName(a.symbol)).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 
