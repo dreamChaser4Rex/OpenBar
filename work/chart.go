@@ -454,9 +454,9 @@ func formatShortPrice(p float64, d int) string {
 
 func formatSigned(v float64, d int) string {
 	if v < 0 {
-		return "-" + formatPrice(-v, d)
+		return lang.Signed("-" + formatPrice(-v, d))
 	}
-	return "+" + formatPrice(v, d)
+	return lang.Signed("+" + formatPrice(v, d))
 }
 
 // formatVolume is a volume in a few characters: 1.25M, 340. A delta's

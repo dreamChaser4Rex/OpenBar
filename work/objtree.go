@@ -79,7 +79,7 @@ func treeSection(t *ui.Theme, name string, n int, empty string, rows func()) {
 // treeRow is a row of the tree: its icon, its name and what it says, and
 // its buttons. It reports a click on the row beside the buttons.
 func treeRow(t *ui.Theme, k palette, key, label string, icon *ui.SVG, name, sub string, faint bool, buttons func()) ui.Element {
-	row := ui.Row().Key(key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(40), mygostyle.NoShrink(true), mygostyle.Padding(0, 12, 0, 24), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Label(label)
+	row := ui.Row().Key(key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(40), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 12, 0, 24).Logical()), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Label(label)
 	row.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	ink, muted := t.Text, t.TextMuted
 	if faint {

@@ -32,8 +32,6 @@ type proxySettings struct {
 	PassIn string `json:",omitempty"`
 }
 
-const proxyPassKey = "proxy-pass"
-
 var proxyModes = []option{{"", "跟随系统"}, {"http", "HTTP"}, {"https", "HTTPS"}, {"socks5", "SOCKS5"}}
 
 // url is the proxy to go through, nil for the system's.
@@ -225,7 +223,7 @@ func (a *application) networkPage(t *ui.Theme, k palette) {
 			a.testProxy()
 			a.publishUI()
 		})
-		ui.Text(func() string { return test.Get().text }).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.Padding(0, 0, 0, 10), s.TextColor(func() s.Color {
+		ui.Text(func() string { return test.Get().text }).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.Padding(s.Pad(0, 0, 0, 10).Logical()), s.TextColor(func() s.Color {
 			switch r := test.Get(); {
 			case r.running:
 				return t.TextMuted

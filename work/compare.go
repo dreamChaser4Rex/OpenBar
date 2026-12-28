@@ -582,7 +582,7 @@ func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries
 			dotCol, nameCol = col.Alpha(0.35), t.TextMuted.Alpha(0.6)
 		}
 		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.NoShrink(true), s.Background(dotCol))
-		fixedText(ui.Span{Text: name, Style: s.Of(s.FontSize(12), s.FontWeight(500), s.TextColor(nameCol))}).Style(s.Margin(0, 2, 0, 0))
+		fixedText(ui.Span{Text: name, Style: s.Of(s.FontSize(12), s.FontWeight(500), s.TextColor(nameCol))}).Style(s.Margin(s.Pad(0, 2, 0, 0).Logical()))
 		ui.Show(func() bool { return hovered.Get() || cs.Hidden }, func() {
 			if cs.Hidden {
 				legendButton(t, k, "cmp-eye-"+sym, "显示对比", eyeOffIcon).OnClick(func() {

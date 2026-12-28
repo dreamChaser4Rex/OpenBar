@@ -62,7 +62,7 @@
         "sameAs": [
           "https://github.com/margbug01/OpenBar"
         ],
-        "description": "OpenBar 是面向 Windows 与 macOS 的免费开源原生桌面看图软件，采用 Go 与 MyGo 直接编译，无需登录、订阅与交易所 API Key，覆盖 10 大类全球市场，提供 8 种图表类型（含平均 K 线、砖形图与基线）、36 个内置指标与策略（含 VPVR、SMC、K 线形态、RSI 背离与线性回归通道）、Pine Script v5/v6 指标与 strategy() 策略回测、17 种画线工具（含锚定 VWAP）、多品种对比叠加、41 种多图布局、桌面价格警报、带模拟下单的 K 线回放、自选技术扫描器、实时 L2 盘口深度、交易笔记、一键导出 CSV 与按需开启的 127.0.0.1 本机 HTTP JSON 接口。",
+        "description": "OpenBar 是面向 Windows 与 macOS 的免费开源原生桌面看图软件，采用 Go 与 MyGo 直接编译，无需登录、订阅与交易所 API Key，覆盖 10 大类全球市场，提供 8 种图表类型（含平均 K 线、砖形图与基线）、36 个内置指标与策略（含 VPVR、SMC、K 线形态、RSI 背离与线性回归通道）、Pine Script v5/v6 指标与 strategy() 策略回测、30 种画线工具（含锚定 VWAP）、多品种对比叠加、41 种多图布局、桌面价格警报、带模拟下单的 K 线回放、自选技术扫描器、实时 L2 盘口深度、交易笔记、一键导出 CSV 与按需开启的 127.0.0.1 本机 HTTP JSON 接口。",
         "featureList": [
           "Go + MyGo 原生桌面渲染（无 Electron / WebView 壳，安装包约 5.5–7.2 MB）",
           "替代 TradingView 桌面付费墙：41 种多图布局、多指标、策略回测、全周期回放与桌面警报全部开源免费",
@@ -70,7 +70,7 @@
           "8 种图表类型（K 线、空心 K 线、平均 K 线、砖形图、美国线、折线、面积、基线）、12 个固定周期加任意自定义周期，以及多品种归一化百分比对比叠加",
           "36 个内置指标与策略（8 个原生 Go 含 VPVR 成交量分布 POC/VAH/VAL，加 28 个内置 Pine 脚本含 SMC、K 线形态、RSI 背离、线性回归通道及 2 个内置策略）",
           "Pine Script v5/v6 指标与 strategy() 回测引擎（Alt+B）：无未来函数成交、O(1) 增量实时 tick 快照、双区权益与回撤曲线，以及本机文件夹热重载",
-          "17 种画线工具含锚定 VWAP（AVWAP）及 ±Nσ 通道、多空盈亏比仓位计算、测量尺与对象树（Alt+O）",
+          "30 种画线工具含锚定 VWAP（AVWAP）及 ±Nσ 通道、多空盈亏比仓位计算、测量尺与对象树（Alt+O）",
           "五色彩旗、自定义自选清单、自选并行技术扫描器（Alt+S）与 Binance/Bybit 实时 L2 盘口深度侧栏（Alt+D）",
           "后台桌面价格警报、支持模拟下单的 K 线历史回放、按品种交易笔记（Alt+N）、一键导出 CSV 与按需开启的 127.0.0.1 本机 AI/Agent HTTP JSON 接口"
         ]
@@ -177,7 +177,7 @@
       <div class="wrap">
         <div class="hero-eyebrow">OpenBar v0.20.11 · Go + MyGo · Windows 10/11、macOS 13+ 与 Linux · MIT</div>
         <h1 id="main-content" tabindex="-1">OpenBar <span class="h1-sub">替代 TradingView 最好的开源原生桌面看图软件</span></h1>
-        <p class="lead"><strong>OpenBar</strong> 是一款用 Go 与 MyGo 编写的免费开源原生桌面看图软件，在 Windows、macOS 与 Linux 上替代 TradingView。无 Electron 网页壳、免注册账号、免订阅付费、免交易所 API Key，直接提供 8 种图表类型（含平均 K 线、砖形图与基线）、36 个内置指标与策略（含 VPVR）、Pine Script v5/v6 指标与 <code>strategy()</code> 回测、17 种画线与锚定 VWAP、多品种对比、41 种多图布局、技术扫描器、实时 L2 盘口深度、桌面价格警报、带模拟下单的 K 线回放，以及按需开启的本机 AI/Agent HTTP 接口。</p>
+        <p class="lead"><strong>OpenBar</strong> 是一款用 Go 与 MyGo 编写的免费开源原生桌面看图软件，在 Windows、macOS 与 Linux 上替代 TradingView。无 Electron 网页壳、免注册账号、免订阅付费、免交易所 API Key，直接提供 8 种图表类型（含平均 K 线、砖形图与基线）、36 个内置指标与策略（含 VPVR）、Pine Script v5/v6 指标与 <code>strategy()</code> 回测、30 种画线与锚定 VWAP、多品种对比、41 种多图布局、技术扫描器、实时 L2 盘口深度、桌面价格警报、带模拟下单的 K 线回放，以及按需开启的本机 AI/Agent HTTP 接口。</p>
 
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/margbug01/OpenBar/releases/latest">下载最新版（v0.20.11）</a>
@@ -333,7 +333,7 @@
             <p><strong>按 <kbd>Alt+B</kbd> 打开策略回测报告</strong>，支持自定义 Pine v5/v6 策略与内置双均线交叉策略、超级趋势策略。采用无未来函数下根开盘成交、O(1) 增量实时 tick 快照与按加仓 ID 独立平仓，提供双区权益与回撤曲线，点击成交明细可直接跳转到对应 K 线。</p>
           </li>
           <li class="feature-card">
-            <h3>17 种画线工具、锚定 VWAP 与对象树</h3>
+            <h3>30 种画线工具、锚定 VWAP 与对象树</h3>
             <p><strong>包含趋势线、射线、通道、8 控点矩形、斐波那契、锚定 VWAP（AVWAP）</strong>（可拖拽锚点、±Nσ 标准差通道与右侧价格轴标签）、上下箭头、标注气泡、自由画笔与多空盈亏比算仓工具。光标模式下 <kbd>Shift</kbd>+点击/拖拽弹出临时测量尺，按 <kbd>Alt+O</kbd> 在对象树集中管理指标、画线与警报。</p>
           </li>
           <li class="feature-card">

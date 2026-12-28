@@ -145,7 +145,7 @@ func signedPct(v float64) string {
 	if v > 0 {
 		s = "+" + s
 	}
-	return s
+	return lang.Signed(s)
 }
 
 func ratio(v float64) string {

@@ -782,7 +782,7 @@ func (a *application) realOrdersMenu(t *ui.Theme, k palette) {
 			if o.TakeProfit != "" {
 				labelText += "  TP " + o.TakeProfit
 			}
-			ui.Row().Key(fmt.Sprintf("real-order-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(0, 4, 0, 10), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Row().Key(fmt.Sprintf("real-order-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 10).Logical()), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 				ui.Text(labelText).Style(mygostyle.FontSize(12.5), mygostyle.FontFeatures("tnum"), mygostyle.Grow(1), mygostyle.SingleLine(true))
 				a.replayIconButton(t, k, fmt.Sprintf("real-cancel-%d", i), "撤单", "撤单", clearIcon, !a.realCanWrite(), true).OnClick(func() {
 					defer a.publishUI()
@@ -1179,7 +1179,7 @@ func (a *application) realReportStats(t *ui.Theme, k palette, st realStats) {
 	}
 	ddText, ddCol := "0.00%", t.Text
 	if st.MaxDrawdown >= 0.005 {
-		ddText = fmt.Sprintf("-%.2f%%", st.MaxDrawdown)
+		ddText = lang.Signed(fmt.Sprintf("-%.2f%%", st.MaxDrawdown))
 		ddCol = k.down
 	}
 	kpiCard := func(title, value, note string, valCol, noteCol mygostyle.Color) {
@@ -1544,5 +1544,5 @@ func (a *application) realSignedMoney(v float64) string {
 	if v < 0 {
 		sign = "-"
 	}
-	return sign + strconv.FormatFloat(math.Abs(v), 'f', 2, 64) + " " + a.realQuote()
+	return lang.Signed(sign + strconv.FormatFloat(math.Abs(v), 'f', 2, 64) + " " + a.realQuote())
 }

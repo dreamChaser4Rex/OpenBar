@@ -55,6 +55,7 @@ var shippedScripts = []struct{ file, category, alias string }{
 	{"chan", "形态", "缠论 Chan Theory 分型 笔 线段 中枢 三买 三卖 买卖点 chanlun"},
 	{"linreg", "通道", "Linear Regression Channel 线性回归通道 回归线 R2 Pearson"},
 	{"rsi_div", "震荡", "RSI Divergence 背离 底背离 顶背离 隐藏背离"},
+	{"vegas", "通道", "拉斯维加斯 隧道 Vegas Tunnel EMA144 169 576 676"},
 }
 
 func init() {
