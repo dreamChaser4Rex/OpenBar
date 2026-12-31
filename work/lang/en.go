@@ -78,6 +78,7 @@ var en = map[string]string{
 	"每行的最小跳动数":        "Ticks per row",
 	"价值区间百分比":         "Value area %",
 	"最大剖面宽度百分比":       "Maximum profile width %",
+	"区块间距":            "Block gap",
 	"单印最小行数":          "Minimum single-print rows",
 	"初始平衡标签":          "Initial balance label",
 	"价值区间高标签":         "Value-area high label",

@@ -429,6 +429,13 @@ func (a *application) widest() float32 {
 	return maxSpacing
 }
 
+func (a *application) narrowest() float32 {
+	if a.chartType() == "tpo" {
+		return tpoMinSpacing
+	}
+	return minSpacing
+}
+
 // syncFootprint starts the chart's trades coming once it shows a footprint
 // or an order flow kind of a market that has them, and stops them once it
 // does not; each frame it tells the backfill how far back they need to go.

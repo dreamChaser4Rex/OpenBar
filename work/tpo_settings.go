@@ -81,6 +81,7 @@ func (a *application) tpoSettingsPage(t *ui.Theme, k palette) {
 	sectionNote(t, "0 表示根据剖面价格范围自动计算行高。")
 	number("价值区间百分比", "value-area", cfg.ValueArea, 1, 100, 1, func(v float64) { cfg.ValueArea = v })
 	number("最大剖面宽度百分比", "width", cfg.WidthPct, 5, 100, 1, func(v float64) { cfg.WidthPct = v })
+	number("区块间距", "gap", cfg.Gap, 0, 100, 0.5, func(v float64) { cfg.Gap = v })
 	number("单印最小行数", "min-single", float64(cfg.MinSP), 1, 500, 1, func(v float64) { cfg.MinSP = int(math.Round(v)) })
 
 	section(t, "标签")

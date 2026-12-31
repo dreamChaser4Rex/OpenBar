@@ -22,7 +22,10 @@ type tpoBand struct {
 	Multiplier float64 `json:"multiplier"`
 }
 
-const tpoMaxSpacing = 24
+const (
+	tpoMinSpacing = 2
+	tpoMaxSpacing = 24
+)
 
 type tpoSettings struct {
 	Version int `json:"version"`
@@ -35,6 +38,7 @@ type tpoSettings struct {
 	Rows, Ticks   int
 	ValueArea     float64
 	WidthPct      float64
+	Gap           float64
 	MinSP         int
 
 	IBText, VAHText, VALText, SPText, POCText                     string
@@ -57,10 +61,10 @@ type tpoSettings struct {
 
 func defaultTPOSettings() tpoSettings {
 	return tpoSettings{
-		Version: 4,
+		Version: 5,
 		ShowTPO: true, ShowIB: true, ExtendIB: true, ShowSP: true, ShowMainChart: true,
 		ExtendSP: true, ExtendPOC: true, ShowLabels: true,
-		Period: "1d", Block: "30m", Rows: 50, ValueArea: 70, WidthPct: 100, MinSP: 2,
+		Period: "1d", Block: "30m", Rows: 50, ValueArea: 70, WidthPct: 100, Gap: 1, MinSP: 2,
 		IBText: "初始平衡", VAHText: "价值区间高", VALText: "价值区间低", SPText: "单印", POCText: "裸 POC",
 		TagMode: "Prefix", DateFormat: "dd MMM",
 		POCColor: hexColor(mygostyle.Hex("#d6336c")), VAColor: hexColor(mygostyle.Hex("#3b4cb8").Alpha(0.8)),
@@ -84,7 +88,10 @@ func (s *tpoSettings) fix() {
 	if s.Version < 4 && s.WidthPct <= 80 {
 		s.WidthPct = d.WidthPct
 	}
-	s.Version = 4
+	if s.Version < 5 {
+		s.Gap = d.Gap
+	}
+	s.Version = 5
 	if _, ok := market.ParseInterval(s.Period); !ok {
 		s.Period = d.Period
 	}
@@ -98,6 +105,9 @@ func (s *tpoSettings) fix() {
 	}
 	if !finite(s.WidthPct) || s.WidthPct < 5 || s.WidthPct > 100 {
 		s.WidthPct = d.WidthPct
+	}
+	if !finite(s.Gap) || s.Gap < 0 || s.Gap > 100 {
+		s.Gap = d.Gap
 	}
 	s.MinSP = min(max(s.MinSP, 1), 500)
 	s.IBBlocks = min(max(s.IBBlocks, 1), 500)
@@ -231,19 +241,16 @@ func tpoCollapsedBox(x, y, width, height float32) ui.Rect {
 	return ui.Rect{X: x - width/2, Y: y - height/2, W: width, H: height}
 }
 
-func tpoGridGeometry(regionWidth float32, blockCount int, barWidth, rowHeight, px float32) (side, gap, pitch float32) {
+func tpoGridGeometry(regionWidth float32, blockCount int, barWidth, rowHeight, px, gapSetting float32) (side, gap, pitch float32) {
 	if blockCount <= 0 || regionWidth <= 0 {
 		return max(px, 1), max(px*0.5, 0.5), 0
 	}
 	pitch = regionWidth / float32(blockCount)
 	pitch = max(pitch, px)
-	side = pitch * 0.76
-	side = min(side, max(barWidth*0.76, px))
-	side = min(side, max(rowHeight*0.76, px))
-	gap = (pitch - side) / 2
+	gap = min(max(gapSetting, 0), 100)
+	side = min(max(pitch-gap, px), max(barWidth, px), max(rowHeight, px))
 	gap = min(gap, side*0.25)
-	gap = max(gap, px*0.5)
-	return min(side, pitch-px), gap, pitch
+	return side, gap, pitch
 }
 
 func tpoCollapsedGrid(regionWidth float32, count int, barWidth, rowSpan, px float32) (side, pitch float32) {
@@ -256,31 +263,31 @@ func tpoCollapsedGrid(regionWidth float32, count int, barWidth, rowSpan, px floa
 	return side, pitch
 }
 
-func tpoCollapsedBlockColumns(regionWidth float32, blockCount int) (side, pitch float32) {
+func tpoCollapsedBlockColumns(regionWidth float32, blockCount int, gapSetting float32) (side, gap, pitch float32) {
 	if blockCount <= 0 || regionWidth <= 0 {
-		return max(regionWidth, 1), regionWidth
+		return max(regionWidth, 1), 0, regionWidth
 	}
 	pitch = regionWidth / float32(blockCount)
-	side = pitch * 0.76
-	return max(side, 1), pitch
+	gap = min(max(gapSetting, 0), 100)
+	side = max(pitch-gap, 1)
+	gap = min(gap, side*0.25)
+	return side, gap, pitch
 }
 
-func tpoCollapsedRowLayout(regionWidth float32, blockCount int, rowHeight, px float32) (side, gap, pitch float32) {
+func tpoCollapsedRowLayout(regionWidth float32, blockCount int, rowHeight, px, gapSetting float32) (side, gap, pitch float32) {
 	if blockCount <= 0 || regionWidth <= 0 {
 		return max(px, 1), max(px*0.5, 0.5), 0
 	}
 	pitch = regionWidth / float32(blockCount)
 	pitch = max(pitch, px)
-	side = pitch * 0.76
-	side = min(side, max(rowHeight*0.76, px))
-	gap = (pitch - side) / 2
+	gap = min(max(gapSetting, 0), 100)
+	side = max(pitch-gap, px)
 	gap = min(gap, side*0.25)
-	gap = max(gap, px*0.5)
-	return min(side, pitch-px), gap, pitch
+	return side, gap, pitch
 }
 
 func tpoVerticalSubcount(rowHeight, side, gap float32) int {
-	pitch := side + gap*2
+	pitch := side + gap
 	if rowHeight <= pitch {
 		return 1
 	}
@@ -722,12 +729,8 @@ func (a *application) drawTPO(p *ui.Painter, plot ui.Rect, k palette, bars []mar
 				rowHeight := tpoAbs(y(pf.base+pf.step) - y(pf.base))
 				collapsedRegion, expandedRegion, split := tpoProfileRegions(profileX, maxProfileW, blocksExpanded, lettersExpanded)
 				drawCollapsedRow := func(row tpoRow, ri int, region tpoProfileRegion) {
-					side, _, pitch := tpoCollapsedRowLayout(region.width, len(pf.blocks), rowHeight, px)
+					side, _, pitch := tpoCollapsedRowLayout(region.width, len(pf.blocks), rowHeight, px, float32(cfg.Gap))
 					rowSpan := tpoAbs(y(pf.base+float64(ri+1)*pf.step) - y(pf.base+float64(ri)*pf.step))
-					subcount := tpoCollapsedSubcount(rowSpan, side, px)
-					subpitch := rowSpan / float32(subcount)
-					subside := min(side, subpitch*0.76)
-					subside = max(subside, px)
 					hitIndex := 0
 					yc := y(pf.base + (float64(ri)+0.5)*pf.step)
 					for bi, hit := range row.hits {
@@ -735,7 +738,7 @@ func (a *application) drawTPO(p *ui.Painter, plot ui.Rect, k palette, bars []mar
 							continue
 						}
 						x := region.x + (float32(hitIndex)+0.5)*pitch
-						x = min(max(x, region.x+subside/2), region.x+region.width-subside/2)
+						x = min(max(x, region.x+side/2), region.x+region.width-side/2)
 						hitIndex++
 						blockColor, letterColor := profileBlockInk, profileInk
 						if ri >= pf.val && ri <= pf.vah {
@@ -744,26 +747,23 @@ func (a *application) drawTPO(p *ui.Painter, plot ui.Rect, k palette, bars []mar
 						if ri == pf.poc {
 							blockColor, letterColor = pocInk, pocInk
 						}
-						for si := range subcount {
-							ycSub := yc + (float32(si)-float32(subcount-1)/2)*subpitch
-							box := tpoCellSquare(x, ycSub, subside)
-							p.Fill(box, mygostyle.Color(blockColor).Alpha(0.35), 0)
-							outline(p, box, max(px, 1), mygostyle.Color(blockColor))
-							font := min(float32(11), subside*0.72)
-							label(p, x, box.Y+box.H/2, span(pf.blocks[bi].letter, font, mygostyle.Color(letterColor), 500), alignCenter)
-						}
+						box := tpoCollapsedBox(x, yc, side, rowSpan)
+						p.Fill(box, mygostyle.Color(blockColor).Alpha(0.35), 0)
+						outline(p, box, max(px, 1), mygostyle.Color(blockColor))
+						font := min(float32(11), min(side, rowSpan)*0.72)
+						label(p, x, box.Y+box.H/2, span(pf.blocks[bi].letter, font, mygostyle.Color(letterColor), 500), alignCenter)
 					}
 				}
 				drawCells := func(row tpoRow, ri int, region tpoProfileRegion, drawBlocks, drawLetters, compact bool) {
 					blockCount := len(pf.blocks)
-					side, gap, pitch := tpoGridGeometry(region.width, blockCount, barWidth, rowHeight, px)
+					side, gap, pitch := tpoGridGeometry(region.width, blockCount, barWidth, rowHeight, px, float32(cfg.Gap))
 					rowSpan := tpoAbs(y(pf.base+float64(ri+1)*pf.step) - y(pf.base+float64(ri)*pf.step))
 					subcount := tpoVerticalSubcount(rowSpan, side, gap)
 					subpitch := rowSpan / float32(subcount)
 					subside := min(side, subpitch*0.76)
 					subside = max(subside, px)
 					if compact {
-						horizontalSide, collapsedPitch := tpoCollapsedBlockColumns(region.width, blockCount)
+						horizontalSide, _, collapsedPitch := tpoCollapsedBlockColumns(region.width, blockCount, float32(cfg.Gap))
 						pitch = collapsedPitch
 						subcount = tpoCollapsedSubcount(rowSpan, horizontalSide, px)
 						subpitch = rowSpan / float32(subcount)

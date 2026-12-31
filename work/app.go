@@ -2370,6 +2370,7 @@ func (a *application) home() float32 { return float32(a.set.Chart.RightBars) }
 // clampView is clamp for the chart's view v in a plot w wide, its edges
 // locked when the settings say.
 func (a *application) clampView(v *view, w float32, n int) {
+	v.spacing = max(v.spacing, a.narrowest())
 	v.clamp(w, n, a.widest())
 	if a.set.Chart.LockEdges && n > 0 && w > 0 {
 		v.lock(w, n, a.home(), a.atStart)

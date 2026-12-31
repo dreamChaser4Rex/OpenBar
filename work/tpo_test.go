@@ -156,8 +156,8 @@ func TestTPOProfileFitsPeriodSlot(t *testing.T) {
 }
 
 func TestTPOGridGapIsConsistentAcrossProfiles(t *testing.T) {
-	side1, gap1, pitch1 := tpoGridGeometry(100, 10, 10, 10, 1)
-	side2, gap2, pitch2 := tpoGridGeometry(200, 20, 10, 10, 1)
+	side1, gap1, pitch1 := tpoGridGeometry(100, 10, 10, 10, 1, 1)
+	side2, gap2, pitch2 := tpoGridGeometry(200, 20, 10, 10, 1, 1)
 	if pitch1 != 10 || pitch2 != 10 {
 		t.Fatalf("grid pitches differ: %v/%v, want 10/10", pitch1, pitch2)
 	}
@@ -167,20 +167,24 @@ func TestTPOGridGapIsConsistentAcrossProfiles(t *testing.T) {
 	if gap1 >= side1 {
 		t.Fatalf("horizontal gap %v is not narrower than box %v", gap1, side1)
 	}
-	zoomSide, zoomGap, zoomPitch := tpoGridGeometry(300, 30, 20, 20, 1)
-	if zoomPitch != 10 || zoomSide != 7.6 || zoomGap >= zoomSide {
+	zoomSide, zoomGap, zoomPitch := tpoGridGeometry(300, 30, 20, 20, 1, 1)
+	if zoomPitch != 10 || zoomSide != 9 || zoomGap != 1 || zoomGap >= zoomSide {
 		t.Fatalf("zoom geometry did not keep a stable dynamic grid: pitch/side/gap %v/%v/%v", zoomPitch, zoomSide, zoomGap)
 	}
 }
 
 func TestTPCollapsedRowLayoutIsCompactAndLeftAligned(t *testing.T) {
-	side, gap, pitch := tpoCollapsedRowLayout(100, 20, 8, 1)
-	if gap >= side || pitch <= side {
-		t.Fatalf("collapsed row layout side/gap/pitch = %v/%v/%v", side, gap, pitch)
+	side, gap, pitch := tpoCollapsedRowLayout(100, 20, 8, 1, 1)
+	if side != 4 || gap != 1 || pitch != 5 {
+		t.Fatalf("collapsed row layout side/gap/pitch = %v/%v/%v, want 4/1/5", side, gap, pitch)
 	}
-	stretchedSide, stretchedGap, stretchedPitch := tpoCollapsedRowLayout(1000, 20, 8, 1)
-	if stretchedPitch <= pitch || stretchedSide <= side || stretchedGap >= stretchedSide {
-		t.Fatalf("X-stretched collapsed row layout did not scale: %v/%v/%v", stretchedSide, stretchedGap, stretchedPitch)
+	stretchedSide, stretchedGap, stretchedPitch := tpoCollapsedRowLayout(1000, 20, 8, 1, 1)
+	if stretchedSide != 49 || stretchedGap != 1 || stretchedPitch != 50 {
+		t.Fatalf("X-stretched collapsed row layout = %v/%v/%v, want 49/1/50", stretchedSide, stretchedGap, stretchedPitch)
+	}
+	stretchedRowSide, _, stretchedRowPitch := tpoCollapsedRowLayout(100, 20, 20, 1, 1)
+	if stretchedRowSide != 4 || stretchedRowPitch != 5 {
+		t.Fatalf("Y-stretched row did not fill the slot: %v/%v", stretchedRowSide, stretchedRowPitch)
 	}
 }
 
@@ -212,10 +216,10 @@ func TestTPCollapsedGridStacksAtLeftWithoutOverlap(t *testing.T) {
 }
 
 func TestTPCollapsedBlockColumnsHaveEqualWidthAndStableColumns(t *testing.T) {
-	side1, pitch1 := tpoCollapsedBlockColumns(300, 10)
-	side2, pitch2 := tpoCollapsedBlockColumns(300, 10)
-	if side1 != side2 || pitch1 != pitch2 {
-		t.Fatalf("collapsed block columns changed width/pitch: %v/%v vs %v/%v", side1, pitch1, side2, pitch2)
+	side1, gap1, pitch1 := tpoCollapsedBlockColumns(300, 10, 1)
+	side2, gap2, pitch2 := tpoCollapsedBlockColumns(300, 10, 1)
+	if side1 != side2 || gap1 != gap2 || pitch1 != pitch2 {
+		t.Fatalf("collapsed block columns changed width/gap/pitch: %v/%v/%v vs %v/%v/%v", side1, gap1, pitch1, side2, gap2, pitch2)
 	}
 	centers := make([]float32, 10)
 	for i := range centers {
@@ -236,20 +240,20 @@ func TestTPCollapsedBlockColumnsHaveEqualWidthAndStableColumns(t *testing.T) {
 }
 
 func TestTPOVerticalStretchAddsBoxes(t *testing.T) {
-	if got := tpoCollapsedSubcount(10, 8, 1); got != 1 {
-		t.Fatalf("collapsed normal row subcount = %d, want 1", got)
+	if got := tpoCollapsedSubcount(10, 8, 1); got != 2 {
+		t.Fatalf("collapsed normal row subcount = %d, want 2", got)
 	}
-	if got := tpoCollapsedSubcount(30, 8, 1); got != 3 {
-		t.Fatalf("collapsed stretched row subcount = %d, want 3", got)
+	if got := tpoCollapsedSubcount(30, 8, 1); got != 4 {
+		t.Fatalf("collapsed stretched row subcount = %d, want 4", got)
 	}
-	if got := tpoVerticalSubcount(10, 8, 1); got != 1 {
-		t.Fatalf("normal row subcount = %d, want 1", got)
+	if got := tpoVerticalSubcount(10, 8, 1); got != 2 {
+		t.Fatalf("normal row subcount = %d, want 2", got)
 	}
-	if got := tpoVerticalSubcount(30, 8, 1); got != 3 {
-		t.Fatalf("stretched row subcount = %d, want 3", got)
+	if got := tpoVerticalSubcount(30, 8, 1); got != 4 {
+		t.Fatalf("stretched row subcount = %d, want 4", got)
 	}
-	if got := tpoVerticalSubcount(100, 8, 1); got != 10 {
-		t.Fatalf("very stretched row subcount = %d, want 10", got)
+	if got := tpoVerticalSubcount(100, 8, 1); got != 12 {
+		t.Fatalf("very stretched row subcount = %d, want 12", got)
 	}
 }
 
@@ -279,9 +283,20 @@ func TestTPOZoomIsCappedWithoutChangingOtherCharts(t *testing.T) {
 	if got := a.widest(); got != tpoMaxSpacing {
 		t.Fatalf("TPO max bar spacing = %v, want %v", got, tpoMaxSpacing)
 	}
+	if got := a.narrowest(); got != tpoMinSpacing {
+		t.Fatalf("TPO min bar spacing = %v, want %v", got, tpoMinSpacing)
+	}
+	v := view{spacing: minSpacing}
+	a.clampView(&v, 800, 100)
+	if v.spacing != tpoMinSpacing {
+		t.Fatalf("TPO zoom-out clamp = %v, want %v", v.spacing, tpoMinSpacing)
+	}
 	a.setChartType("")
 	if got := a.widest(); got != maxSpacing {
 		t.Fatalf("candle max bar spacing = %v, want %v", got, maxSpacing)
+	}
+	if got := a.narrowest(); got != minSpacing {
+		t.Fatalf("candle min bar spacing = %v, want %v", got, minSpacing)
 	}
 }
 
@@ -342,7 +357,7 @@ func TestTPOSettingsMigrationAndPersistence(t *testing.T) {
 	}
 
 	want := defaultStyle()
-	want.TPO.ShowIB, want.TPO.Rows, want.TPO.WidthPct = false, 120, 55
+	want.TPO.ShowIB, want.TPO.Rows, want.TPO.WidthPct, want.TPO.Gap = false, 120, 55, 2.5
 	want.TPO.BlockColor, want.TPO.BlockVAColor = hexColor(mygostyle.Hex("#123456")), hexColor(mygostyle.Hex("#654321"))
 	data, err := json.Marshal(want)
 	if err != nil {
@@ -353,7 +368,7 @@ func TestTPOSettingsMigrationAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.fix()
-	if got.TPO.ShowIB || got.TPO.Rows != 120 || got.TPO.WidthPct != 55 ||
+	if got.TPO.ShowIB || got.TPO.Rows != 120 || got.TPO.WidthPct != 55 || got.TPO.Gap != 2.5 ||
 		got.TPO.BlockColor != want.TPO.BlockColor || got.TPO.BlockVAColor != want.TPO.BlockVAColor {
 		t.Fatalf("TPO options did not persist: %+v", got.TPO)
 	}
@@ -414,7 +429,7 @@ func TestTPOChartRenderAndSettings(t *testing.T) {
 	tt.Frame()
 	for _, text := range []string{
 		"显示 TPO 字母", "剖面周期", "TPO 区块周期",
-		"全剖面方块颜色", "价值区间方块颜色", "全剖面字母颜色", "价值区间字母颜色", "标签文字颜色",
+		"区块间距", "全剖面方块颜色", "价值区间方块颜色", "全剖面字母颜色", "价值区间字母颜色", "标签文字颜色",
 	} {
 		text = lang.T(text)
 		if !tt.HasText(text) {
